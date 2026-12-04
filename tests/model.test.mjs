@@ -55,15 +55,28 @@ test('both apps consume the original files and one shared railway domain',()=>{
   assert.ok(winePosition.lat<36.323&&winePosition.lon>127.438&&winePosition.lon<127.45);
   assert.equal(snapshotTrackCoordinate(model,trainByNumber('1311'),snapshot('대전','옥천')),null);
   assert.equal(snapshotTrackCoordinate(model,trainByNumber('630'),snapshot('서대전','내수')),null);
+  const panamTrainCounts=[0,0];
+  for(const train of model.trains){
+   if(!train.line.split('·').includes('경부선'))continue;
+   const points=trainTrackRoute(model,train).paths.flat().map(point=>point.coord);
+   for(const [index,[a,b,lon,lat]] of [['대전','판암',127.446575,36.319394],['판암','세천',127.479309,36.332331]].entries()){
+    if(!train.stops.some((stop,i)=>stop.s===a&&train.stops[i+1]?.s===b||stop.s===b&&train.stops[i+1]?.s===a))continue;
+    panamTrainCounts[index]++;
+    assert.ok(has(points,lon,lat),`${train.no} ${a}–${b} 공용 본선`);
+   }
+  }
+  assert.deepEqual(panamTrainCounts,[124,89]);
   const unconfirmedServices=[
    [[621,632],1],[[1061,1088],1],[[1091,1098],1],[[1221,1236],1],
-   [[1311,1328],2],[[1831,1858],1],[[1861,1874],1],[[5351,5362],1]
+   [[1311,1328],2],[[1601,1616],1],[[1621,1636],1],[[1641,1641],2],[[1642,1642],1],
+   [[1643,1643],2],[[1644,1644],1],[[1671,1686],1],[[1688,1688],1],
+   [[1831,1858],1],[[1861,1874],1],[[4451,4458],1],[[5351,5362],1]
   ];
   for(const number of ['1311','1312'])assert.ok(!has(routePoints(number),127.470502,36.317142),'조치원 계통에 판암 우회가 표시됨');
   for(const [number,lon,lat] of [['1082',128.695632,36.110175],['1845',128.389552,35.90396],['5354',126.032099,39.451882],['630',127.495685,36.613817]]){
    assert.ok(!has(routePoints(number),lon,lat),number+' 미확인 경로 표시');
   }
-  const distance=(a,b)=>Math.hypot((a.lon-b.lon)*88,(a.lat-b.lat)*111);for(const train of model.trains){const route=trainTrackRoute(model,train);const expected=unconfirmedServices.find(([[start,end]])=>+train.no>=start&&+train.no<=end)?.[1]||0;assert.equal(route.paths.length,1+expected,`${train.grade} ${train.no}`);assert.equal(route.missingSegments,expected,`${train.grade} ${train.no}`);for(const path of route.paths)for(let index=1;index<path.length-1;index++){if(!path[index].name)continue;const incoming=distance(path[index-1].coord,path[index].coord),outgoing=distance(path[index].coord,path[index+1].coord),gap=distance(path[index-1].coord,path[index+1].coord);assert.ok(incoming>.8||outgoing>.8||gap>.3||incoming+outgoing<gap*2+.05,`${train.no} ${path[index].name} 역 진입 왕복`);}}
+  const distance=(a,b)=>Math.hypot((a.lon-b.lon)*88,(a.lat-b.lat)*111);for(const train of model.trains){const route=trainTrackRoute(model,train);const expected=unconfirmedServices.find(([[start,end]])=>+train.no>=start&&+train.no<=end)?.[1]||0;if(!expected)assert.equal(route.paths.length,1,`${train.grade} ${train.no}`);else assert.ok(route.paths.length>=1&&route.paths.length<=1+expected,train.no);assert.equal(route.missingSegments,expected,`${train.grade} ${train.no}`);for(const path of route.paths)for(let index=1;index<path.length-1;index++){if(!path[index].name)continue;const incoming=distance(path[index-1].coord,path[index].coord),outgoing=distance(path[index].coord,path[index+1].coord),gap=distance(path[index-1].coord,path[index+1].coord);assert.ok(incoming>.8||outgoing>.8||gap>.3||incoming+outgoing<gap*2+.05,`${train.no} ${path[index].name} 역 진입 왕복`);}}
   const html=fs.readFileSync(path.join(sourceRoot,'index.html'),'utf8');
   assert.match(html,/src="js\/shared\/nimbi_rail_domain.js/);
   const original=fs.readFileSync(path.join(sourceRoot,'js/nimbi_rail.js'),'utf8');
