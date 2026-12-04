@@ -169,7 +169,7 @@ export function snapshotCoordinate(snapshot){
  return {lat:a.lat+(b.lat-a.lat)*position.fraction,lon:a.lon+(b.lon-a.lon)*position.fraction};
 }
 
-export function snapshotTrackCoordinate(model,train,snapshot){
+export function snapshotTrackPosition(model,train,snapshot){
  const network=buildRailNetwork(model);
  const nodes=snapshot.nodes.map(node=>validCoord(node.coord)?node:{...node,coord:network.stationByName.get(cleanName(node.s))?.coord}).filter(node=>validCoord(node.coord)),position=operationPosition(snapshot,nodes);if(!position)return null;
  const a=nodes[position.index],b=nodes[position.nextIndex];if(!a||!b)return null;if(a===b||position.index===position.nextIndex){const station=stationFor(network,a.s,a.coord);if(!station)return null;const variants=(model.data.mainlineMap?.routeVariants||[]).filter(item=>(!item.grade||item.grade===train?.grade)&&(!item.line||String(train?.line||'').split('·').includes(item.line)));
@@ -178,7 +178,22 @@ export function snapshotTrackCoordinate(model,train,snapshot){
  const matches=[];for(const route of model.data.mainlineMap?.routes||[]){for(const [index,raw] of route.stations.entries()){if(cleanName(raw.name)!==station.name)continue;const before=route.segments?.[index-1],after=route.segments?.[index];if(before?.length>1)matches.push(before.at(-1));if(after?.length>1)matches.push(after[0]);}}const unique=[...new Map(matches.map(([lon,lat])=>[`${lon},${lat}`,{lat:+lat,lon:+lon}])).values()];return unique.length===1?unique[0]:null;}
  if(isUnconfirmedSegment(model,train,a.s,b.s))return null;
  const route=stationRoute(model,{name:a.s,coord:a.coord},{name:b.s,coord:b.coord},train?.line,train?.grade)?.geometry;if(!route?.length)return null;
- const lengths=[];let total=0;for(let index=1;index<route.length;index++){total+=distanceKm(route[index-1],route[index]);lengths.push(total);}const target=total*position.fraction,index=lengths.findIndex(value=>value>=target);if(index<0)return route.at(-1);const before=index?lengths[index-1]:0,span=lengths[index]-before||1,fraction=(target-before)/span,from=route[index],to=route[index+1];return {lat:from.lat+(to.lat-from.lat)*fraction,lon:from.lon+(to.lon-from.lon)*fraction};
+ const segments=[];let total=0;
+ for(let index=1;index<route.length;index++){
+  const from=route[index-1],to=route[index],length=distanceKm(from,to);
+  if(length>0){segments.push({from,to,length,start:total});total+=length;}
+ }
+ if(!segments.length)return route[0];
+ const target=total*position.fraction,segment=segments.find(item=>target<item.start+item.length)||segments.at(-1);
+ const {from,to,start,length}=segment,fraction=(target-start)/length;
+ const east=(to.lon-from.lon)*Math.cos((from.lat+to.lat)*Math.PI/360),north=to.lat-from.lat;
+ return {lat:from.lat+(to.lat-from.lat)*fraction,lon:from.lon+(to.lon-from.lon)*fraction,
+  heading:Math.atan2(-north,east)*180/Math.PI};
+}
+
+export function snapshotTrackCoordinate(model,train,snapshot){
+ const position=snapshotTrackPosition(model,train,snapshot);
+ return position?{lat:position.lat,lon:position.lon}:null;
 }
 
 export function activeTrainMarkers(model,now=new Date(),grades=[]){
@@ -186,7 +201,7 @@ export function activeTrainMarkers(model,now=new Date(),grades=[]){
  for(const train of model.trains){
   if(allowed.size&&!allowed.has(train.grade))continue;
   const active=estimatedTrainSnapshot(model,train,now);if(!active)continue;
-  const coord=snapshotTrackCoordinate(model,train,active.snapshot);markers.push({coord,train,query:active.query,snapshot:active.snapshot,color:model.data.colors?.[train.grade]||'#176cf4',label:`${train.grade} ${train.no}`,pathAvailable:Boolean(coord)});
+  const coord=snapshotTrackPosition(model,train,active.snapshot);markers.push({coord,train,query:active.query,snapshot:active.snapshot,color:model.data.colors?.[train.grade]||'#176cf4',label:`${train.grade} ${train.no}`,pathAvailable:Boolean(coord)});
  }
  return markers;
 }
@@ -206,38 +221,115 @@ const lineColor=name=>{let hash=0;for(const char of String(name))hash=(hash*31+c
 
 export function mountRailMap(host,options){
  let state={center:options.center||{lat:36.1,lon:127.8},zoom:Math.max(5,Math.min(12,Math.round(options.zoom||6))),network:options.network,paths:options.paths||[],markers:options.markers||[],settings:{tracks:true,stationNames:true,background:true,...options.settings}};
- host.classList.add('rail-map-engine');host.innerHTML='<div class="rail-map-tiles" aria-hidden="true"></div><svg class="rail-map-overlay" role="img" aria-label="NIMBIRAIL 철도 지도"></svg><div class="rail-map-controls"><button type="button" data-map-zoom="in" aria-label="지도 확대">＋</button><button type="button" data-map-zoom="out" aria-label="지도 축소">−</button><button type="button" data-map-home aria-label="전국 보기">⌾</button></div><span class="rail-map-scale"></span><a class="rail-map-attribution" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>';
+ host.classList.add('rail-map-engine');host.innerHTML='<div class="rail-map-tiles" aria-hidden="true"></div><svg class="rail-map-overlay" role="group" aria-label="NIMBIRAIL 철도 지도"></svg><div class="rail-map-controls"><button type="button" data-map-zoom="in" aria-label="지도 확대">＋</button><button type="button" data-map-zoom="out" aria-label="지도 축소">−</button><button type="button" data-map-home aria-label="전국 보기">⌾</button></div><span class="rail-map-scale"></span><a class="rail-map-attribution" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>';
  const tiles=host.querySelector('.rail-map-tiles'),svg=host.querySelector('.rail-map-overlay'),scale=host.querySelector('.rail-map-scale');
  tiles.addEventListener('error',event=>{if(event.target instanceof HTMLImageElement)event.target.remove();},true);
- let frame=0,destroyed=false,pointer=null,moved=false,geometryZoom=-1,geometrySource=null,projectedGeometry=[];
+ let frame=0,destroyed=false,gesture=null,moved=false,geometrySource=null,projectedGeometry=[],tileMarkup='';
+ const pointers=new Map();
  const schedule=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(render);};
  const screen=(coord,center,width,height)=>{const p=mercatorPoint(coord,state.zoom);return {x:p.x-center.x+width/2,y:p.y-center.y+height/2};};
- const geometry=()=>{const source=state.network.renderGeometry||state.network.geometry;if(geometryZoom!==state.zoom||geometrySource!==source){geometryZoom=state.zoom;geometrySource=source;projectedGeometry=(geometrySource||[]).map(path=>path.map(([lon,lat])=>mercatorPoint({lat,lon},state.zoom)));}return projectedGeometry;};
+ const geometry=()=>{const source=state.network.renderGeometry||state.network.geometry;if(geometrySource!==source){geometrySource=source;projectedGeometry=(geometrySource||[]).map(path=>path.map(([lon,lat])=>mercatorPoint({lat,lon},0)));}return projectedGeometry;};
  function render(){
-  if(destroyed)return;const width=host.clientWidth||540,height=host.clientHeight||620,center=mercatorPoint(state.center,state.zoom),tileSize=256,worldTiles=2**state.zoom;
+  if(destroyed)return;const width=host.clientWidth||540,height=host.clientHeight||620,center=mercatorPoint(state.center,state.zoom),worldScale=2**state.zoom,tileZoom=Math.floor(state.zoom),tileScale=2**(state.zoom-tileZoom),tileSize=256*tileScale,worldTiles=2**tileZoom;
   host.style.setProperty('--rail-track-width',`${state.zoom<=6?2:state.zoom<=9?3:4.2}px`);host.style.setProperty('--rail-selected-width',`${state.zoom<=6?5.5:state.zoom<=9?6.5:7.5}px`);
   if(state.settings.background){
    const minX=Math.floor((center.x-width/2)/tileSize),maxX=Math.floor((center.x+width/2)/tileSize),minY=Math.floor((center.y-height/2)/tileSize),maxY=Math.floor((center.y+height/2)/tileSize),html=[];
-   for(let y=minY;y<=maxY;y++)for(let x=minX;x<=maxX;x++){if(y<0||y>=worldTiles)continue;const tx=(x%worldTiles+worldTiles)%worldTiles,left=x*tileSize-(center.x-width/2),top=y*tileSize-(center.y-height/2);html.push(`<img src="https://tile.openstreetmap.org/${state.zoom}/${tx}/${y}.png" alt="" loading="lazy" style="left:${left}px;top:${top}px" referrerpolicy="no-referrer">`);}
-   tiles.innerHTML=html.join('');tiles.hidden=false;host.querySelector('.rail-map-attribution').hidden=false;
-  }else{tiles.innerHTML='';tiles.hidden=true;host.querySelector('.rail-map-attribution').hidden=true;}
+   for(let y=minY;y<=maxY;y++)for(let x=minX;x<=maxX;x++){
+    if(y<0||y>=worldTiles)continue;
+    const tx=(x%worldTiles+worldTiles)%worldTiles;
+    html.push(`<img src="https://tile.openstreetmap.org/${tileZoom}/${tx}/${y}.png" alt="" style="left:${x*256}px;top:${y*256}px" referrerpolicy="no-referrer">`);
+   }
+   const markup=html.join('');
+   if(markup!==tileMarkup){tiles.innerHTML=markup;tileMarkup=markup;}
+   tiles.style.transform=`translate(${width/2-center.x}px,${height/2-center.y}px) scale(${tileScale})`;
+  }else if(tileMarkup){tiles.innerHTML='';tileMarkup='';}
+  tiles.hidden=!state.settings.background;
+  host.querySelector('.rail-map-attribution').hidden=!state.settings.background;
+
   const visible=point=>point.x>-30&&point.y>-30&&point.x<width+30&&point.y<height+30,parts=[],labelCells=new Set(),labelCell=point=>`${Math.floor(point.x/88)},${Math.floor(point.y/34)}`;
-  if(state.settings.tracks&&state.network.geometry?.length){const commands=[];for(const path of geometry()){if(path.length<2)continue;let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;for(const point of path){const x=point.x-center.x+width/2,y=point.y-center.y+height/2;minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);}if(maxX<-30||minX>width+30||maxY<-30||minY>height+30)continue;commands.push(path.map((point,index)=>`${index?'L':'M'}${(point.x-center.x+width/2).toFixed(1)} ${(point.y-center.y+height/2).toFixed(1)}`).join(''));}if(commands.length)parts.push(`<path class="rail-source-track" d="${commands.join('')}"><title>NIMBY Rails 원본 일반철도 노선도</title></path>`);}
+  if(state.settings.tracks&&state.network.geometry?.length){const commands=[];for(const path of geometry()){if(path.length<2)continue;let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;for(const point of path){const x=point.x*worldScale-center.x+width/2,y=point.y*worldScale-center.y+height/2;minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);}if(maxX<-30||minX>width+30||maxY<-30||minY>height+30)continue;commands.push(path.map((point,index)=>`${index?'L':'M'}${(point.x*worldScale-center.x+width/2).toFixed(1)} ${(point.y*worldScale-center.y+height/2).toFixed(1)}`).join(''));}if(commands.length)parts.push(`<path class="rail-source-track" d="${commands.join('')}"><title>NIMBY Rails 원본 일반철도 노선도</title></path>`);}
   else if(state.settings.tracks)for(const edge of state.network.edges){const a=screen(edge.a.coord,center,width,height),b=screen(edge.b.coord,center,width,height);if(!visible(a)&&!visible(b)&&((a.x<0&&b.x<0)||(a.x>width&&b.x>width)||(a.y<0&&b.y<0)||(a.y>height&&b.y>height)))continue;const primary=[...edge.lines][0];parts.push(`<line class="rail-network-edge" x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}" style="--line-color:${lineColor(primary)}"><title>${escapeHtml([...edge.lines].join(' · '))}</title></line>`);}
   for(const path of state.paths){const points=path.points.map(point=>screen(point.coord,center,width,height));if(points.length<2)continue;const color=escapeHtml(path.color||'#176cf4');parts.push(`<polyline class="rail-selected-path" points="${points.map(p=>`${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}" style="--train-color:${color}"></polyline>`);const stops=path.points.map((point,index)=>({point,screen:points[index]})).filter(item=>item.point.stop),labelEvery=Math.max(1,Math.ceil(stops.length/8));stops.forEach((item,index)=>{const show=index===0||index===stops.length-1||index%labelEvery===0;if(!visible(item.screen))return;if(show)labelCells.add(labelCell(item.screen));parts.push(`<g class="rail-route-stop" style="--train-color:${color}"><circle cx="${item.screen.x.toFixed(1)}" cy="${item.screen.y.toFixed(1)}" r="${show?5:3}"></circle>${show?`<text x="${(item.screen.x+8).toFixed(1)}" y="${(item.screen.y-7).toFixed(1)}">${escapeHtml(item.point.name)}</text>`:''}</g>`);});}
-  const stationThreshold=state.zoom<=6?100:state.zoom===7?120:state.zoom===8?60:state.zoom===9?20:state.zoom===10?5:0;
+  const stationThreshold=state.zoom<=6?100:state.zoom<8?120:state.zoom<9?60:state.zoom<10?20:state.zoom<11?5:0;
   for(const station of state.network.stations){if(station.mapOnly)continue;const p=screen(station.coord,center,width,height);if(!visible(p)||(!station.stopping&&state.zoom<9))continue;const major=station.stopping&&(stationThreshold===0||station.services>=stationThreshold);if(!major&&state.zoom<9)continue;const cell=labelCell(p),showName=state.settings.stationNames&&(major||state.zoom>=11)&&!labelCells.has(cell);if(showName)labelCells.add(cell);parts.push(`<g class="rail-station${major?' major':''}" data-map-station="${escapeHtml(station.name)}" tabindex="0" role="button" aria-label="${escapeHtml(station.name)}역 정보"><circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${major?5:3}"></circle>${showName?`<text x="${(p.x+8).toFixed(1)}" y="${(p.y-7).toFixed(1)}">${escapeHtml(station.name)}</text>`:''}<title>${escapeHtml(station.name)}역</title></g>`);}
-  for(const marker of state.markers){const p=screen(marker.coord,center,width,height);if(!visible(p))continue;parts.push(`<g class="rail-train-marker${marker.selected?' selected':''}" style="--marker-color:${escapeHtml(marker.color||'#176cf4')}" data-map-train="${escapeHtml(marker.key||'')}" transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})" tabindex="0" role="button" aria-label="${escapeHtml(marker.label||'열차 위치')}"><circle r="${marker.selected?15:11}"></circle><path d="M-5-7h10v12H-5zM-3-4h6v4h-6zM-3 8l-3 4M3 8l3 4"></path><title>${escapeHtml(marker.label||'시간표 기반 열차 위치')}</title></g>`);}
-  svg.setAttribute('viewBox',`0 0 ${width} ${height}`);svg.innerHTML=parts.join('');scale.textContent=`확대 ${state.zoom} · ${state.network.stations.length.toLocaleString('ko-KR')}개 좌표역`;
+  for(const marker of [...state.markers.filter(item=>!item.selected),...state.markers.filter(item=>item.selected)]){
+   const p=screen(marker.coord,center,width,height);if(!visible(p))continue;
+   const heading=marker.coord.heading,indicator=Number.isFinite(heading)
+    ?`<path class="rail-marker-heading" d="M-2.5-4 2 0-2.5 4" transform="rotate(${heading.toFixed(1)})"/>`
+    :'<path d="M-2.5 2H2.5M-2.5-2H2.5"/>';
+   parts.push(`<g class="rail-train-marker${marker.selected?' selected':''}" style="--marker-color:${escapeHtml(marker.color||'#176cf4')}" data-map-train="${escapeHtml(marker.key||'')}" transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})" tabindex="0" role="button" aria-label="${escapeHtml(marker.label||'열차 위치')}"><circle class="rail-marker-hit" r="15"/><circle r="${marker.selected?11:8}"/>${indicator}<title>${escapeHtml(marker.label||'시간표 기반 열차 위치')}</title></g>`);
+  }
+  const focused=svg.contains(document.activeElement)?document.activeElement:null;
+  const focusedKey=focused?.getAttribute('data-map-train')||focused?.getAttribute('data-map-station');
+  svg.setAttribute('viewBox',`0 0 ${width} ${height}`);svg.innerHTML=parts.join('');
+  if(focusedKey)[...svg.querySelectorAll('[tabindex]')].find(item=>(item.dataset.mapTrain||item.dataset.mapStation)===focusedKey)?.focus({preventScroll:true});
+  host.dataset.zoom=state.zoom.toFixed(3);host.dataset.center=`${state.center.lat},${state.center.lon}`;
+  scale.textContent=`확대 수준 ${+state.zoom.toFixed(1)}`;
  }
- const zoom=delta=>{const next=Math.max(5,Math.min(12,state.zoom+delta));if(next!==state.zoom){state.zoom=next;schedule();}};
- host.querySelector('[data-map-zoom=in]').onclick=()=>zoom(1);host.querySelector('[data-map-zoom=out]').onclick=()=>zoom(-1);host.querySelector('[data-map-home]').onclick=()=>{state.center={lat:36.1,lon:127.8};state.zoom=6;schedule();};
- svg.addEventListener('click',event=>{if(moved)return;const station=event.target.closest('[data-map-station]'),train=event.target.closest('[data-map-train]');if(station)options.onStation?.(station.dataset.mapStation);if(train)options.onTrain?.(train.dataset.mapTrain);});
- svg.addEventListener('keydown',event=>{if(!['Enter',' '].includes(event.key))return;event.preventDefault();event.target.click();});
- host.addEventListener('wheel',event=>{event.preventDefault();zoom(event.deltaY<0?1:-1);},{passive:false});
- host.addEventListener('pointerdown',event=>{if(event.target.closest('button,a,[data-map-station],[data-map-train]'))return;pointer={id:event.pointerId,x:event.clientX,y:event.clientY,center:mercatorPoint(state.center,state.zoom)};moved=false;host.setPointerCapture(event.pointerId);});
- host.addEventListener('pointermove',event=>{if(!pointer||pointer.id!==event.pointerId)return;const dx=event.clientX-pointer.x,dy=event.clientY-pointer.y;moved=moved||Math.abs(dx)+Math.abs(dy)>5;state.center=mercatorCoordinate({x:pointer.center.x-dx,y:pointer.center.y-dy},state.zoom);schedule();});
- const end=event=>{if(pointer?.id===event.pointerId)pointer=null;setTimeout(()=>{moved=false;},0);};host.addEventListener('pointerup',end);host.addEventListener('pointercancel',end);
+ const local=(x,y)=>{const box=host.getBoundingClientRect();return {x:x-box.left-host.clientWidth/2,y:y-box.top-host.clientHeight/2};};
+ const anchorAt=(offset)=>{const center=mercatorPoint(state.center,state.zoom);return mercatorCoordinate({x:center.x+offset.x,y:center.y+offset.y},state.zoom);};
+ const setView=(zoom,anchor,offset)=>{
+  state.zoom=Math.max(5,Math.min(12,zoom));
+  const point=mercatorPoint(anchor,state.zoom);
+  state.center=mercatorCoordinate({x:point.x-offset.x,y:point.y-offset.y},state.zoom);
+  schedule();
+ };
+ const zoomBy=(delta,offset={x:0,y:0})=>setView(state.zoom+delta,anchorAt(offset),offset);
+ host.querySelector('[data-map-zoom=in]').onclick=()=>zoomBy(1);host.querySelector('[data-map-zoom=out]').onclick=()=>zoomBy(-1);host.querySelector('[data-map-home]').onclick=()=>{state.center={lat:36.1,lon:127.8};state.zoom=6;schedule();};
+ const activate=target=>{
+  const station=target.closest('[data-map-station]'),train=target.closest('[data-map-train]');
+  if(station)options.onStation?.(station.dataset.mapStation);
+  if(train)options.onTrain?.(train.dataset.mapTrain);
+ };
+ svg.addEventListener('click',event=>{if(!moved)activate(event.target);});
+ svg.addEventListener('keydown',event=>{if(!['Enter',' '].includes(event.key))return;event.preventDefault();activate(event.target);});
+ host.addEventListener('wheel',event=>{
+  if(!event.deltaY)return;
+  event.preventDefault();
+  const units=event.deltaMode===1?16:event.deltaMode===2?host.clientHeight:1;
+  zoomBy(Math.max(-1,Math.min(1,-event.deltaY*units/240)),local(event.clientX,event.clientY));
+ },{passive:false});
+ host.addEventListener('dblclick',event=>{
+  if(event.target.closest('button,a,[data-map-station],[data-map-train]'))return;
+  zoomBy(1,local(event.clientX,event.clientY));
+ });
+ const pointerFrame=()=>{
+  const [a,b]=pointers.values();
+  if(!b)return {x:a.x,y:a.y,distance:0};
+  return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,distance:Math.hypot(b.x-a.x,b.y-a.y)};
+ };
+ const beginGesture=()=>{
+  const start=pointerFrame(),offset=local(start.x,start.y);
+  gesture={start,zoom:state.zoom,anchor:anchorAt(offset)};
+ };
+ host.addEventListener('pointerdown',event=>{
+  if(event.button!==0||event.target.closest('button,a')||pointers.size>=2)return;
+  if(!pointers.size)moved=false;
+  pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
+  beginGesture();
+  if(pointers.size===1&&!event.target.closest('[data-map-station],[data-map-train]'))host.setPointerCapture(event.pointerId);
+  if(pointers.size===2){
+   moved=true;
+   for(const id of pointers.keys())host.setPointerCapture(id);
+  }
+ });
+ host.addEventListener('pointermove',event=>{
+  if(!pointers.has(event.pointerId))return;
+  pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
+  const current=pointerFrame(),{start,zoom,anchor}=gesture;
+  if(!moved&&Math.hypot(current.x-start.x,current.y-start.y)<5)return;
+  moved=true;
+  if(!host.hasPointerCapture(event.pointerId))host.setPointerCapture(event.pointerId);
+  const delta=start.distance&&current.distance?Math.log2(current.distance/start.distance):0;
+  setView(zoom+delta,anchor,local(current.x,current.y));
+ });
+ const end=event=>{
+  if(!pointers.delete(event.pointerId))return;
+  if(pointers.size)beginGesture();
+  else{gesture=null;setTimeout(()=>{if(!pointers.size)moved=false;},0);}
+ };
+ host.addEventListener('pointerup',end);host.addEventListener('pointercancel',end);host.addEventListener('lostpointercapture',event=>{if(event.target===host)end(event);});
+ host.addEventListener('pointerleave',event=>{if(!host.hasPointerCapture(event.pointerId))end(event);});
  const observer=new ResizeObserver(schedule);observer.observe(host);render();
- return {update(next){state={...state,...next,settings:{...state.settings,...next.settings}};schedule();},focus(coord,zoom=Math.max(state.zoom,9)){if(validCoord(coord)){state.center={lat:+coord.lat,lon:+coord.lon};state.zoom=zoom;schedule();}},fit(coords,padding={top:120,right:40,bottom:220,left:40}){const valid=coords.filter(validCoord);if(!valid.length)return;const base=valid.map(coord=>mercatorPoint(coord,0)),minX=Math.min(...base.map(point=>point.x)),maxX=Math.max(...base.map(point=>point.x)),minY=Math.min(...base.map(point=>point.y)),maxY=Math.max(...base.map(point=>point.y)),width=Math.max(120,host.clientWidth-padding.left-padding.right),height=Math.max(120,host.clientHeight-padding.top-padding.bottom),zoom=Math.max(5,Math.min(11,Math.floor(Math.log2(Math.min(width/Math.max(.000001,maxX-minX),height/Math.max(.000001,maxY-minY))))));state.zoom=zoom;state.center=mercatorCoordinate({x:(minX+maxX)/2*2**zoom,y:(minY+maxY)/2*2**zoom},zoom);schedule();},destroy(){destroyed=true;cancelAnimationFrame(frame);observer.disconnect();host.innerHTML='';host.classList.remove('rail-map-engine');}};
+ return {update(next){state={...state,...next,settings:{...state.settings,...next.settings}};schedule();},focus(coord,zoom=Math.max(state.zoom,9)){if(validCoord(coord)){state.center={lat:+coord.lat,lon:+coord.lon};state.zoom=zoom;schedule();}},fit(coords,padding={top:70,right:40,bottom:175,left:40}){const valid=coords.filter(validCoord);if(!valid.length)return;const base=valid.map(coord=>mercatorPoint(coord,0)),minX=Math.min(...base.map(point=>point.x)),maxX=Math.max(...base.map(point=>point.x)),minY=Math.min(...base.map(point=>point.y)),maxY=Math.max(...base.map(point=>point.y)),width=Math.max(120,host.clientWidth-padding.left-padding.right),height=Math.max(120,host.clientHeight-padding.top-padding.bottom),zoom=Math.max(5,Math.min(11,Math.floor(Math.log2(Math.min(width/Math.max(.000001,maxX-minX),height/Math.max(.000001,maxY-minY))))));state.zoom=zoom;state.center=mercatorCoordinate({x:(minX+maxX)/2*2**zoom+(padding.right-padding.left)/2,y:(minY+maxY)/2*2**zoom+(padding.bottom-padding.top)/2},zoom);schedule();},destroy(){destroyed=true;cancelAnimationFrame(frame);observer.disconnect();host.innerHTML='';host.classList.remove('rail-map-engine');}};
 }

@@ -18,9 +18,30 @@ with tempfile.TemporaryDirectory(prefix='rail-map-') as directory:
    page.wait_for_selector('a[href="#rail-map"]',timeout=60000);page.locator('a[href="#rail-map"]').click()
    page.wait_for_selector('#rail-map-canvas .rail-source-track',timeout=60000)
    assert page.locator('#rail-map-canvas .rail-source-track').count()==1
-   source_text=page.locator('.rail-live-source').inner_text();assert 'NIMBY Rails 원본 선로 12,980개' in source_text;assert '원본 연결 176개' in source_text;assert '노선 확인 28개' in source_text;assert '대표 본선 271개' in source_text
-   canvas=page.locator('#rail-map-canvas').bounding_box();assert canvas['width']>=480 and canvas['height']>=950
+   assert page.locator('.rail-live-source').count()==0
+   canvas_locator=page.locator('#rail-map-canvas')
+   canvas=canvas_locator.bounding_box();assert canvas['width']>=480 and canvas['height']>=950
    assert not page.locator('.navigation').is_visible();assert page.locator('.rail-live-header').is_visible()
+   sheet=page.locator('#rail-train-sheet')
+   assert page.locator('#rail-running-list').is_hidden()
+   page.locator('[data-sheet-level]').click();assert page.locator('#rail-running-list').is_visible()
+   page.locator('[data-sheet-level]').click();assert page.locator('#rail-running-list').is_hidden()
+   page.locator('[data-sheet-close]').click();assert sheet.is_hidden()
+   page.locator('[data-list-reopen]').click();assert sheet.is_visible()
+   page.locator('[data-sheet-close]').click()
+   session=context.new_cdp_session(page)
+   def touches(kind,positions):
+    session.send('Input.dispatchTouchEvent',{'type':kind,'touchPoints':[{'id':i,'x':x,'y':y} for i,(x,y) in enumerate(positions)]})
+   touches('touchStart',[(180,380),(300,380)])
+   touches('touchMove',[(150,380),(330,380)])
+   touches('touchEnd',[])
+   page.wait_for_function("Number(document.querySelector('#rail-map-canvas').dataset.zoom)>6.4")
+   assert 6.4<float(canvas_locator.get_attribute('data-zoom'))<6.8
+   touches('touchStart',[(150,380),(330,380)])
+   touches('touchMove',[(180,380),(300,380)])
+   touches('touchEnd',[])
+   page.wait_for_function("Number(document.querySelector('#rail-map-canvas').dataset.zoom)<6.1")
+   assert page.locator('[data-list-reopen]').is_visible()
    page.locator('[data-map-search-toggle]').click();page.locator('#rail-map-search input').fill('2038');page.locator('#rail-map-search button[type="submit"]').click()
    page.wait_for_selector('#rail-map-canvas .rail-selected-path',timeout=60000);page.wait_for_selector('.rail-sheet-primary h3')
    assert '2038' in page.locator('.rail-sheet-primary h3').inner_text();assert page.url.endswith('#rail-map')
@@ -30,9 +51,19 @@ with tempfile.TemporaryDirectory(prefix='rail-map-') as directory:
    page.locator('[data-sheet-close]').click();assert page.locator('#rail-train-sheet').is_hidden();page.locator('[data-selected-reopen]').click();assert page.locator('#rail-train-sheet').is_visible()
    page.locator('#rail-map-canvas').evaluate("element=>element.dataset.instance='kept'")
    page.locator('[data-map-mode="all"]').click();assert page.locator('#rail-map-canvas').get_attribute('data-instance')=='kept'
-   other=page.locator('#rail-map-canvas .rail-train-marker:not([aria-label*="2038"])').first
-   if other.count():
-    before=page.locator('.rail-sheet-primary h3').inner_text();other.evaluate("element=>element.dispatchEvent(new MouseEvent('click',{bubbles:true}))");page.wait_for_function("before=>document.querySelector('.rail-sheet-primary h3')?.textContent!==before",arg=before)
+   page.locator('[data-map-home]').click()
+   page.wait_for_function("document.querySelector('#rail-map-canvas').dataset.zoom==='6.000'")
+   page.wait_for_selector('.rail-marker-heading')
+   marker=page.locator('#rail-map-canvas .rail-train-marker:has(.rail-marker-heading)').first
+   assert marker.count()
+   assert marker.locator('.rail-marker-heading').get_attribute('transform').startswith('rotate(')
+   zoom=canvas_locator.get_attribute('data-zoom')
+   center=canvas_locator.get_attribute('data-center')
+   key=marker.get_attribute('data-map-train')
+   marker.evaluate("element=>element.dispatchEvent(new MouseEvent('click',{bubbles:true}))")
+   page.wait_for_function("key=>[...document.querySelectorAll('.rail-train-marker.selected')].some(marker=>marker.dataset.mapTrain===key)",arg=key)
+   assert canvas_locator.get_attribute('data-zoom')==zoom
+   assert canvas_locator.get_attribute('data-center')==center
    for train_number in ['2038','8039','1142','1198','701','1062','8022','1241']:
     page.locator('[data-map-search-toggle]').click();page.locator('#rail-map-search input').fill(train_number);page.locator('#rail-map-search button[type="submit"]').click();page.wait_for_function("number=>document.querySelector('.rail-sheet-primary h3')?.textContent.includes(number)",arg=train_number);assert page.locator('#rail-map-canvas .rail-selected-path').count()>0;assert '확인 불가' in page.locator('#rail-train-sheet').text_content()
    for number in ['1234','5354','1082','1396','1845','630','1311','1312','4401','4402']:
@@ -50,8 +81,19 @@ with tempfile.TemporaryDirectory(prefix='rail-map-') as directory:
    page.screenshot(path=str(out/'02-fullscreen-map-offline.png'),full_page=False)
    for width in [320,390,480,600,720]:
     page.set_viewport_size({'width':width,'height':1040});assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
+   desktop=browser.new_context(viewport={'width':1440,'height':900},timezone_id='Asia/Seoul',locale='ko-KR')
+   pc=desktop.new_page();pc.on('pageerror',lambda error:errors.append(str(error)))
+   pc.goto('http://127.0.0.1:4196/Railrink/#rail-map',wait_until='domcontentloaded',timeout=60000)
+   pc.wait_for_selector('.rail-source-track',timeout=60000)
+   pc_canvas=pc.locator('#rail-map-canvas')
+   pc_panel=pc.locator('#rail-train-sheet').bounding_box()
+   assert pc_panel['x']>1000 and pc_panel['width']<360 and pc_panel['y']<120
+   pc.mouse.move(690,430);pc.mouse.wheel(0,-120)
+   pc.wait_for_function("document.querySelector('#rail-map-canvas').dataset.zoom==='6.500'")
+   assert pc_canvas.bounding_box()['width']==1440
+   pc.screenshot(path=str(out/'03-desktop-train-map.png'),full_page=False)
    assert not errors,errors
-   print('PASS: representative trains, restored shared paths including Haengsin–Jugyo, no synthetic links, persistent full-screen map/settings, responsive layout, zero browser errors.')
+   print('PASS: representative trains, restored shared paths including Haengsin–Jugyo, no synthetic links, persistent full-screen map/settings, touch pinch, cursor zoom, marker selection without reframing, dismissible list and desktop layout, zero browser errors.')
    browser.close()
  finally:
   server.terminate();server.wait()

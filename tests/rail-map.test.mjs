@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createModel} from '../js/model.js';
-import {activeTrainMarkers,buildRailNetwork,estimatedTrainSnapshot,mercatorCoordinate,mercatorPoint,snapshotCoordinate,snapshotTrackCoordinate,stationServices,stationTimetable,trainGeoPath,trainSnapshotAt,trainTrackRoute} from '../js/rail-map.js';
+import {activeTrainMarkers,buildRailNetwork,estimatedTrainSnapshot,mercatorCoordinate,mercatorPoint,snapshotCoordinate,snapshotTrackCoordinate,snapshotTrackPosition,stationServices,stationTimetable,trainGeoPath,trainSnapshotAt,trainTrackRoute} from '../js/rail-map.js';
 import {operationSnapshot} from '../js/operations.js';
 import {railMapView} from '../js/rail-map-view.js';
 
@@ -13,8 +13,8 @@ const coords={가:{lat:37,lon:127},나좌표:{lat:36.8,lon:127.3},다:{lat:36.5,
 const data={trains,stationDB:{가역:{...coords.가,sourceId:'station-a'},다역:coords.다,라역:coords.라},stops:train=>train.stops.filter(stop=>!stop.pass),coordinate:name=>coords[name]||coords[String(name).replace(/역$/,'')],isPass:(train,name)=>train.stops.find(stop=>stop.s===name)?.pass};
 const model=createModel(data,{getItem:()=>null},()=>new Date('2026-11-01T00:00:00+09:00'));
 
-test('map view accepts an older cached mainline payload without display counters',()=>{
- const html=railMapView({network:{source:{mainlineOnly:true,edgeCount:465,shapedSegments:453},geometry:[],stations:[]},settings:{},grades:[],esc:String});assert.match(html,/전체 선로 465개 표시/);assert.match(html,/원본 연결 453개/);assert.match(html,/대표 본선 0개/);
+test('map view has a list reopen control and no estimate overlay',()=>{
+ const html=railMapView({network:{stations:[]},esc:String});assert.match(html,/data-list-reopen hidden/);assert.doesNotMatch(html,/시간표 기준 예상 위치|rail-live-source/);
 });
 
 test('network uses verified timetable order, including coordinate pass points, without claiming exact track geometry',()=>{
@@ -71,6 +71,9 @@ test('selected route follows MAP_LINES station order with one continuous simplif
  const curve={no:'C1',grade:'ITX',line:'곡선',stops:[{s:'A',dep:'8:00'},{s:'B',arr:'8:20'}]},coordinates={A:{lat:37,lon:127},B:{lat:37,lon:127.02}},mainlineMap={source:{kind:'nimby-map-lines-exact-topology',mainlineOnly:true,routeCount:1,stationCount:3,edgeCount:2,verifiedSegments:2,unverifiedSegments:0,syntheticEdgeCount:0},routes:[{line:'곡선',stations:[{name:'A',...coordinates.A},{name:'C',lat:37.01,lon:127.01},{name:'B',...coordinates.B}],segments:[[[127,37],[127.005,37.006],[127.01,37.01]],[[127.01,37.01],[127.015,37.006],[127.02,37]]],segmentSources:[[11],[12]]}]},curveData={trains:[curve],stationDB:{A역:coordinates.A,B역:coordinates.B},stops:train=>train.stops,coordinate:name=>coordinates[name],isPass:()=>false,mainlineMap},curveModel=createModel(curveData,{getItem:()=>null}),route=trainTrackRoute(curveModel,curve);
  assert.equal(route.missingSegments,0);assert.equal(route.paths.length,1);assert.equal(route.fallbackSegments,0);assert.ok(route.paths[0].some(point=>point.coord.lat===37.01));
  const snapshot=operationSnapshot(curveModel,curve,{from:'A',to:'B',date:'2026-11-03'},new Date('2026-11-03T08:10:00+09:00')),position=snapshotTrackCoordinate(curveModel,curve,snapshot);assert.ok(position.lat>37.009);assert.ok(position.lon>127.009&&position.lon<127.011);
+ const before={...snapshot,now:snapshot.now-120000},after={...snapshot,now:snapshot.now+120000};
+ assert.ok(snapshotTrackPosition(curveModel,curve,before).heading<0,'north-east tangent before the bend');
+ assert.ok(snapshotTrackPosition(curveModel,curve,after).heading>0,'south-east tangent after the bend');
 });
 
 test('a disconnected source segment remains unavailable without a direct or detour fallback',()=>{
