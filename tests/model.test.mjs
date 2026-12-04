@@ -67,7 +67,12 @@ test('both apps consume the original files and one shared railway domain',()=>{
    }
   }
   assert.deepEqual(panamTrainCounts,[124,89]);
+  for(const [no,from,to] of [['4401','주교','행신'],['4402','행신','주교']]){
+   const position=snapshotTrackCoordinate(model,trainByNumber(no),snapshot(from,to));
+   assert.ok(position.lon<126.825,no);
+  }
   const restoredCorridors=[
+   ['교외선','주교','행신',[126.814447,37.626409],[126.829952,37.630313]],
    ['중앙선','화본','신녕',[128.722036,36.092082],[128.727302,36.094804]],
    ['영동선','황지','태백황지',[128.964091,37.185785]],
    ['남부내륙선','하빈','성주',[128.362277,35.973709],[128.389552,35.90396]],
