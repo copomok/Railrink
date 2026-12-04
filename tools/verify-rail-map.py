@@ -35,6 +35,14 @@ with tempfile.TemporaryDirectory(prefix='rail-map-') as directory:
     before=page.locator('.rail-sheet-primary h3').inner_text();other.evaluate("element=>element.dispatchEvent(new MouseEvent('click',{bubbles:true}))");page.wait_for_function("before=>document.querySelector('.rail-sheet-primary h3')?.textContent!==before",arg=before)
    for train_number in ['2038','8039','1142','1198','701','1062','8022','1241']:
     page.locator('[data-map-search-toggle]').click();page.locator('#rail-map-search input').fill(train_number);page.locator('#rail-map-search button[type="submit"]').click();page.wait_for_function("number=>document.querySelector('.rail-sheet-primary h3')?.textContent.includes(number)",arg=train_number);assert page.locator('#rail-map-canvas .rail-selected-path').count()>0;assert '확인 불가' in page.locator('#rail-train-sheet').text_content()
+   for number in ['1234','5354','1082','1396','1845','630','1311','1312']:
+    page.locator('[data-map-search-toggle]').click()
+    page.locator('#rail-map-search input').fill(number)
+    page.locator('#rail-map-search button[type="submit"]').click()
+    page.wait_for_function("number=>document.querySelector('.rail-sheet-primary h3')?.textContent.includes(number)",arg=number)
+    assert '시간표 기준 예상 위치' in page.locator('#rail-train-sheet').text_content()
+    expected_missing='0' if number=='1396' else '2' if number in ('1311','1312') else '1'
+    assert f'{expected_missing}개 구간 확인 불가' in page.locator('#rail-train-sheet').text_content()
    while page.locator('#rail-train-sheet').get_attribute('data-level')!='compact':page.locator('[data-sheet-level]').click()
    page.screenshot(path=str(out/'01-fullscreen-train-map.png'),full_page=False)
    page.locator('.rail-live-header a[href="#settings-map"]').click();page.wait_for_selector('#settings-map-form');page.locator('[name="background"]').uncheck(force=True);page.locator('#settings-map-form [type="submit"]').click()
@@ -43,7 +51,7 @@ with tempfile.TemporaryDirectory(prefix='rail-map-') as directory:
    for width in [320,390,480,600,720]:
     page.set_viewport_size({'width':width,'height':1040});assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
    assert not errors,errors
-   print('PASS: continuous exact/representative mainline routes for 2038/8039/1142/1198/701/1062/8022/1241, no synthetic links, persistent full-screen map/settings, responsive layout, zero browser errors.')
+   print('PASS: representative trains, Panam service and explicitly unconfirmed routes, no synthetic links, persistent full-screen map/settings, responsive layout, zero browser errors.')
    browser.close()
  finally:
   server.terminate();server.wait()

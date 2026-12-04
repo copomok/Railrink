@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {runtimeSource,sharedFiles,sourceRoot,tokenSource,ticketExcludedFiles} from '../tools/source.mjs';
 import {createModel,kstDate,addDays,STORE_KEY} from '../js/model.js';
-import {buildRailNetwork,trainTrackRoute} from '../js/rail-map.js';
+import {buildRailNetwork,snapshotTrackCoordinate,trainTrackRoute} from '../js/rail-map.js';
 const memory=new Map();
 const storage={getItem:k=>memory.get(k)||null,setItem:(k,v)=>memory.set(k,v)};
 const context={console,localStorage:storage,setTimeout:()=>0,clearTimeout(){},setInterval:()=>0,clearInterval(){}};
@@ -43,7 +43,27 @@ test('both apps consume the original files and one shared railway domain',()=>{
   const jungang=routePoints('1062');assert.ok(has(jungang,128.705686,36.178511));assert.ok(!has(jungang,128.721492,36.170502));assert.ok(!has(jungang,128.696073,36.115641));
   const northbound=routePoints('8022');assert.ok(has(northbound,126.896959,37.376851));assert.ok(!has(northbound,126.891416,37.376859));assert.ok(!has(northbound,126.90716,37.371245));assert.ok(!has(northbound,126.904294,37.574218));
   const boeun=routePoints('1241');for(const [lon,lat] of [[127.734514,36.480797],[127.748419,36.479987],[127.760575,36.480469],[127.781009,36.471328]])assert.ok(has(boeun,lon,lat),`1241 보은-장안 복구 좌표 ${lon},${lat}`);
-  const distance=(a,b)=>Math.hypot((a.lon-b.lon)*88,(a.lat-b.lat)*111);for(const train of model.trains){const route=trainTrackRoute(model,train);assert.equal(route.paths.length,1,`${train.grade} ${train.no}`);assert.equal(route.missingSegments,0,`${train.grade} ${train.no}`);for(const path of route.paths)for(let index=1;index<path.length-1;index++){if(!path[index].name)continue;const incoming=distance(path[index-1].coord,path[index].coord),outgoing=distance(path[index].coord,path[index+1].coord),gap=distance(path[index-1].coord,path[index+1].coord);assert.ok(incoming>.8||outgoing>.8||gap>.3||incoming+outgoing<gap*2+.05,`${train.no} ${path[index].name} 역 진입 왕복`);}}
+  const wine=routePoints('1396');
+  for(const [lon,lat] of [[127.457234,36.314117],[127.446575,36.319394],[127.479309,36.332331]])assert.ok(has(wine,lon,lat),'1396 판암 남측 본선');
+  assert.ok(!has(wine,127.475932,36.329923),'1396 북측 직결선');
+  const snapshot=(from,to)=>({trainPhase:'running',now:500,nodes:[
+   {s:from,coord:context.RailData.coordinate(from),depTime:0},
+   {s:to,coord:context.RailData.coordinate(to),arrTime:1000}
+  ]});
+  const trainByNumber=no=>model.trains.find(train=>String(train.no)===no);
+  const winePosition=snapshotTrackCoordinate(model,trainByNumber('1396'),snapshot('판암','대전'));
+  assert.ok(winePosition.lat<36.323&&winePosition.lon>127.438&&winePosition.lon<127.45);
+  assert.equal(snapshotTrackCoordinate(model,trainByNumber('1311'),snapshot('대전','옥천')),null);
+  assert.equal(snapshotTrackCoordinate(model,trainByNumber('630'),snapshot('서대전','내수')),null);
+  const unconfirmedServices=[
+   [[621,632],1],[[1061,1088],1],[[1091,1098],1],[[1221,1236],1],
+   [[1311,1328],2],[[1831,1858],1],[[1861,1874],1],[[5351,5362],1]
+  ];
+  for(const number of ['1311','1312'])assert.ok(!has(routePoints(number),127.470502,36.317142),'조치원 계통에 판암 우회가 표시됨');
+  for(const [number,lon,lat] of [['1082',128.695632,36.110175],['1845',128.389552,35.90396],['5354',126.032099,39.451882],['630',127.495685,36.613817]]){
+   assert.ok(!has(routePoints(number),lon,lat),number+' 미확인 경로 표시');
+  }
+  const distance=(a,b)=>Math.hypot((a.lon-b.lon)*88,(a.lat-b.lat)*111);for(const train of model.trains){const route=trainTrackRoute(model,train);const expected=unconfirmedServices.find(([[start,end]])=>+train.no>=start&&+train.no<=end)?.[1]||0;assert.equal(route.paths.length,1+expected,`${train.grade} ${train.no}`);assert.equal(route.missingSegments,expected,`${train.grade} ${train.no}`);for(const path of route.paths)for(let index=1;index<path.length-1;index++){if(!path[index].name)continue;const incoming=distance(path[index-1].coord,path[index].coord),outgoing=distance(path[index].coord,path[index+1].coord),gap=distance(path[index-1].coord,path[index+1].coord);assert.ok(incoming>.8||outgoing>.8||gap>.3||incoming+outgoing<gap*2+.05,`${train.no} ${path[index].name} 역 진입 왕복`);}}
   const html=fs.readFileSync(path.join(sourceRoot,'index.html'),'utf8');
   assert.match(html,/src="js\/shared\/nimbi_rail_domain.js/);
   const original=fs.readFileSync(path.join(sourceRoot,'js/nimbi_rail.js'),'utf8');
