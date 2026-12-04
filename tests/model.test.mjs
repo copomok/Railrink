@@ -40,7 +40,7 @@ test('both apps consume the original files and one shared railway domain',()=>{
   const pyeongchang=routePoints('698');assert.ok(has(pyeongchang,128.462296,37.464555));assert.ok(!has(pyeongchang,128.460107,37.495142));
   const seoulCity=routePoints('501'),hangangOrigin=routePoints('221');assert.ok(has(seoulCity,126.917462,37.501305));assert.ok(!has(seoulCity,126.87936,37.498845));assert.ok(has(hangangOrigin,126.87936,37.498845));assert.ok(!has(hangangOrigin,126.917462,37.501305));
   const mapoSeoul=routePoints('701');assert.ok(has(mapoSeoul,126.9714,37.557301));assert.ok(has(mapoSeoul,126.971424,37.540727));assert.ok(has(mapoSeoul,126.979654,37.535017));assert.ok(!has(mapoSeoul,126.973871,37.556136));assert.ok(!has(mapoSeoul,126.980917,37.554249));
-  const jungang=routePoints('1062');assert.ok(has(jungang,128.705686,36.178511));assert.ok(!has(jungang,128.721492,36.170502));assert.ok(!has(jungang,128.696073,36.115641));
+  const jungang=routePoints('1062');assert.ok(has(jungang,128.693651,36.130482));assert.ok(!has(jungang,128.721492,36.170502));assert.ok(!has(jungang,128.696073,36.115641));
   const northbound=routePoints('8022');assert.ok(has(northbound,126.896959,37.376851));assert.ok(!has(northbound,126.891416,37.376859));assert.ok(!has(northbound,126.90716,37.371245));assert.ok(!has(northbound,126.904294,37.574218));
   const boeun=routePoints('1241');for(const [lon,lat] of [[127.734514,36.480797],[127.748419,36.479987],[127.760575,36.480469],[127.781009,36.471328]])assert.ok(has(boeun,lon,lat),`1241 보은-장안 복구 좌표 ${lon},${lat}`);
   const wine=routePoints('1396');
@@ -53,8 +53,9 @@ test('both apps consume the original files and one shared railway domain',()=>{
   const trainByNumber=no=>model.trains.find(train=>String(train.no)===no);
   const winePosition=snapshotTrackCoordinate(model,trainByNumber('1396'),snapshot('판암','대전'));
   assert.ok(winePosition.lat<36.323&&winePosition.lon>127.438&&winePosition.lon<127.45);
-  assert.equal(snapshotTrackCoordinate(model,trainByNumber('1311'),snapshot('대전','옥천')),null);
-  assert.equal(snapshotTrackCoordinate(model,trainByNumber('630'),snapshot('서대전','내수')),null);
+  assert.ok(snapshotTrackCoordinate(model,trainByNumber('1311'),snapshot('대전','옥천')).lat>36.326);
+  assert.ok(snapshotTrackCoordinate(model,trainByNumber('630'),snapshot('서대전','내수')).lon<127.42);
+  assert.ok(snapshotTrackCoordinate(model,trainByNumber('5354'),snapshot('북개천','구장')).lon<126.01);
   const panamTrainCounts=[0,0];
   for(const train of model.trains){
    if(!train.line.split('·').includes('경부선'))continue;
@@ -66,17 +67,37 @@ test('both apps consume the original files and one shared railway domain',()=>{
    }
   }
   assert.deepEqual(panamTrainCounts,[124,89]);
-  const unconfirmedServices=[
-   [[621,632],1],[[1061,1088],1],[[1091,1098],1],[[1221,1236],1],
-   [[1311,1328],2],[[1601,1616],1],[[1621,1636],1],[[1641,1641],2],[[1642,1642],1],
-   [[1643,1643],2],[[1644,1644],1],[[1671,1686],1],[[1688,1688],1],
-   [[1831,1858],1],[[1861,1874],1],[[4451,4458],1],[[5351,5362],1]
+  const restoredCorridors=[
+   ['중앙선','화본','신녕',[128.722036,36.092082],[128.727302,36.094804]],
+   ['영동선','황지','태백황지',[128.964091,37.185785]],
+   ['남부내륙선','하빈','성주',[128.362277,35.973709],[128.389552,35.90396]],
+   ['충북선','서대전','내수',[127.37472,36.590043],[127.495685,36.613817]],
+   ['만포선','순천비행장','북개천',[125.799931,39.625558],[126.032099,39.451882]],
+   ['세종세천선','대전','옥천',[127.484468,36.334754],[127.470502,36.317142]]
   ];
-  for(const number of ['1311','1312'])assert.ok(!has(routePoints(number),127.470502,36.317142),'조치원 계통에 판암 우회가 표시됨');
-  for(const [number,lon,lat] of [['1082',128.695632,36.110175],['1845',128.389552,35.90396],['5354',126.032099,39.451882],['630',127.495685,36.613817]]){
-   assert.ok(!has(routePoints(number),lon,lat),number+' 미확인 경로 표시');
+  const coverage=new Map(restoredCorridors.map(([line])=>[line,new Set()]));
+  const distance=(a,b)=>Math.hypot((a.lon-b.lon)*88,(a.lat-b.lat)*111);
+  for(const train of model.trains){
+   const route=trainTrackRoute(model,train);
+   assert.equal(route.paths.length,1,train.no);
+   assert.equal(route.missingSegments,0,train.no);
+   const path=route.paths[0];
+   for(const [line,from,to,required,excluded] of restoredCorridors){
+    if(!train.line.split('·').includes(line))continue;
+    const a=path.findIndex(point=>point.name===from),b=path.findIndex(point=>point.name===to);
+    if(a<0||b<0||path.slice(Math.min(a,b)+1,Math.max(a,b)).some(point=>point.name))continue;
+    const leg=path.slice(Math.min(a,b),Math.max(a,b)+1).map(point=>point.coord);
+    assert.ok(has(leg,...required),train.no+' '+line);
+    if(excluded)assert.ok(!has(leg,...excluded),train.no+' '+line);
+    coverage.get(line).add(a<b);
+   }
+   for(let index=1;index<path.length-1;index++){
+    if(!path[index].name)continue;
+    const incoming=distance(path[index-1].coord,path[index].coord),outgoing=distance(path[index].coord,path[index+1].coord),gap=distance(path[index-1].coord,path[index+1].coord);
+    assert.ok(incoming>.8||outgoing>.8||gap>.3||incoming+outgoing<gap*2+.05,`${train.no} ${path[index].name} 역 진입 왕복`);
+   }
   }
-  const distance=(a,b)=>Math.hypot((a.lon-b.lon)*88,(a.lat-b.lat)*111);for(const train of model.trains){const route=trainTrackRoute(model,train);const expected=unconfirmedServices.find(([[start,end]])=>+train.no>=start&&+train.no<=end)?.[1]||0;if(!expected)assert.equal(route.paths.length,1,`${train.grade} ${train.no}`);else assert.ok(route.paths.length>=1&&route.paths.length<=1+expected,train.no);assert.equal(route.missingSegments,expected,`${train.grade} ${train.no}`);for(const path of route.paths)for(let index=1;index<path.length-1;index++){if(!path[index].name)continue;const incoming=distance(path[index-1].coord,path[index].coord),outgoing=distance(path[index].coord,path[index+1].coord),gap=distance(path[index-1].coord,path[index+1].coord);assert.ok(incoming>.8||outgoing>.8||gap>.3||incoming+outgoing<gap*2+.05,`${train.no} ${path[index].name} 역 진입 왕복`);}}
+  for(const [line,directions] of coverage)assert.equal(directions.size,2,line);
   const html=fs.readFileSync(path.join(sourceRoot,'index.html'),'utf8');
   assert.match(html,/src="js\/shared\/nimbi_rail_domain.js/);
   const original=fs.readFileSync(path.join(sourceRoot,'js/nimbi_rail.js'),'utf8');

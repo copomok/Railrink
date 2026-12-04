@@ -41,7 +41,7 @@ with tempfile.TemporaryDirectory(prefix='rail-map-') as directory:
     page.locator('#rail-map-search button[type="submit"]').click()
     page.wait_for_function("number=>document.querySelector('.rail-sheet-primary h3')?.textContent.includes(number)",arg=number)
     assert '시간표 기준 예상 위치' in page.locator('#rail-train-sheet').text_content()
-    expected_missing='0' if number=='1396' else '2' if number in ('1311','1312') else '1'
+    expected_missing='0'
     assert f'{expected_missing}개 구간 확인 불가' in page.locator('#rail-train-sheet').text_content()
    while page.locator('#rail-train-sheet').get_attribute('data-level')!='compact':page.locator('[data-sheet-level]').click()
    page.screenshot(path=str(out/'01-fullscreen-train-map.png'),full_page=False)

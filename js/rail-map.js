@@ -50,6 +50,10 @@ export function buildRailNetwork(model){
  };
  if(mainline?.routes?.length){
   for(const route of mainline.routes){let previous=null;for(const [index,raw] of (route.stations||[]).entries()){const station=ensure(raw.name,{lat:raw.lat,lon:raw.lon},{mainline:true});if(!station)continue;station.lines.add(route.line);if(previous&&previous!==station){const segment=(route.routeSegments?.[index-1]||route.segments?.[index-1]||[]).map(([lon,lat])=>({lat:+lat,lon:+lon})).filter(validCoord);if(segment.length>1){const key=edgeKey(previous.name,station.name);let edge=edges.get(key);if(!edge){edge={a:previous,b:station,lines:new Set(),grades:new Set(),services:0,geometry:segment,verified:true};edges.set(key,edge);}edge.lines.add(route.line);}}previous=station;}}
+  const variantStops=new Set((mainline.routeVariants||[]).flatMap(({from,to})=>[from,to]));
+  for(const raw of model.data.latestMap?.stations||[]){
+   if(variantStops.has(raw.name)&&!stations.has(raw.name))ensure(raw.name,raw,{sourceId:raw.id,mainline:true});
+  }
  }else{
   for(const record of model.stationRecords||[])ensure(record.name,record.coordinate,{...record,mapOnly:false});
  }
@@ -166,8 +170,12 @@ export function snapshotCoordinate(snapshot){
 }
 
 export function snapshotTrackCoordinate(model,train,snapshot){
- const nodes=snapshot.nodes.filter(node=>validCoord(node.coord)),position=operationPosition(snapshot,nodes);if(!position)return null;
- const a=nodes[position.index],b=nodes[position.nextIndex];if(!a||!b)return null;if(a===b||position.index===position.nextIndex){const network=buildRailNetwork(model),station=stationFor(network,a.s,a.coord);if(!station)return null;const matches=[];for(const route of model.data.mainlineMap?.routes||[]){for(const [index,raw] of route.stations.entries()){if(cleanName(raw.name)!==station.name)continue;const before=route.segments?.[index-1],after=route.segments?.[index];if(before?.length>1)matches.push(before.at(-1));if(after?.length>1)matches.push(after[0]);}}const unique=[...new Map(matches.map(([lon,lat])=>[`${lon},${lat}`,{lat:+lat,lon:+lon}])).values()];return unique.length===1?unique[0]:null;}
+ const network=buildRailNetwork(model);
+ const nodes=snapshot.nodes.map(node=>validCoord(node.coord)?node:{...node,coord:network.stationByName.get(cleanName(node.s))?.coord}).filter(node=>validCoord(node.coord)),position=operationPosition(snapshot,nodes);if(!position)return null;
+ const a=nodes[position.index],b=nodes[position.nextIndex];if(!a||!b)return null;if(a===b||position.index===position.nextIndex){const station=stationFor(network,a.s,a.coord);if(!station)return null;const variants=(model.data.mainlineMap?.routeVariants||[]).filter(item=>(!item.grade||item.grade===train?.grade)&&(!item.line||String(train?.line||'').split('·').includes(item.line)));
+ const anchors=variants.flatMap(item=>item.from===station.name?[item.geometry[0]]:item.to===station.name?[item.geometry.at(-1)]:[]);
+ if(anchors.length&&anchors.every(([lon,lat])=>lon===anchors[0][0]&&lat===anchors[0][1]))return {lon:anchors[0][0],lat:anchors[0][1]};
+ const matches=[];for(const route of model.data.mainlineMap?.routes||[]){for(const [index,raw] of route.stations.entries()){if(cleanName(raw.name)!==station.name)continue;const before=route.segments?.[index-1],after=route.segments?.[index];if(before?.length>1)matches.push(before.at(-1));if(after?.length>1)matches.push(after[0]);}}const unique=[...new Map(matches.map(([lon,lat])=>[`${lon},${lat}`,{lat:+lat,lon:+lon}])).values()];return unique.length===1?unique[0]:null;}
  if(isUnconfirmedSegment(model,train,a.s,b.s))return null;
  const route=stationRoute(model,{name:a.s,coord:a.coord},{name:b.s,coord:b.coord},train?.line,train?.grade)?.geometry;if(!route?.length)return null;
  const lengths=[];let total=0;for(let index=1;index<route.length;index++){total+=distanceKm(route[index-1],route[index]);lengths.push(total);}const target=total*position.fraction,index=lengths.findIndex(value=>value>=target);if(index<0)return route.at(-1);const before=index?lengths[index-1]:0,span=lengths[index]-before||1,fraction=(target-before)/span,from=route[index],to=route[index+1];return {lat:from.lat+(to.lat-from.lat)*fraction,lon:from.lon+(to.lon-from.lon)*fraction};
