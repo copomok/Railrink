@@ -1,4 +1,4 @@
-import {incidentBanner,incidentClosure,incidentDetails,incidentNotice} from './incident.js';
+import {incidentBanner,incidentClosure,incidentDetails,incidentNotice,nextIncidentBoundary} from './incident.js';
 import {createBoardingController} from './boarding-controller.js';
 import {createBoardingAlerts} from './boarding-notifications.js';
 import {activeLegIndex} from './boarding.js';
@@ -103,7 +103,7 @@ function passengerPicker(){
 function refreshIncidentBanner(date){
  const host=$('#rail-incident-alert'),notice=incidentNotice(model);
  if(!host)return;
- const visible=notice&&(date?date===notice.incident.date:notice.phase!=='closed');
+ const visible=notice&&(!date||notice.dates.includes(date));
  const markup=visible?incidentBanner(notice,esc):'';
  if(host.innerHTML!==markup)host.innerHTML=markup;
 }
@@ -427,7 +427,8 @@ function settingsMapPage(){
  $('#reset-map-settings').onclick=async()=>{try{const next=settingsStore.get();next.map=defaultSettings().map;await settingsStore.save(next);settingsMapPage();notify('지도 표시 설정을 초기화했습니다.');}catch(error){fail(error);}};
 }
 function myPage() {
-  const state=model.read();main.innerHTML=moreView({state})+(incidentNotice(model)?'<section class="settings-section"><button type="button" data-action="incident-notice">사고 시뮬레이션 공지</button></section>':'')+`<section class="settings-section"><h3>앱</h3><div class="settings-group"><button class="setting-row" id="install-app"><span><b>레일링크 앱 설치</b><small>지원되는 브라우저에서 홈 화면에 추가</small></span><span>›</span></button></div></section>${state.watches.length?`<section class="settings-section"><h3>좌석 대기 기록</h3><div class="settings-group">${state.watches.map(w=>`<div class="setting-row"><span><b>${esc(w.q.from)} → ${esc(w.q.to)}</b><small>${esc(w.q.date)} · 앱을 열어 잔여석 다시 확인</small></span><button data-action="watch-search" data-value="${w.id}">조회</button><button data-action="remove-watch" data-value="${w.id}">삭제</button></div>`).join('')}</div></section>`:''}`;
+  const state=model.read();main.innerHTML=moreView({state})+incidentSlot+`<section class="settings-section"><h3>앱</h3><div class="settings-group"><button class="setting-row" id="install-app"><span><b>레일링크 앱 설치</b><small>지원되는 브라우저에서 홈 화면에 추가</small></span><span>›</span></button></div></section>${state.watches.length?`<section class="settings-section"><h3>좌석 대기 기록</h3><div class="settings-group">${state.watches.map(w=>`<div class="setting-row"><span><b>${esc(w.q.from)} → ${esc(w.q.to)}</b><small>${esc(w.q.date)} · 앱을 열어 잔여석 다시 확인</small></span><button data-action="watch-search" data-value="${w.id}">조회</button><button data-action="remove-watch" data-value="${w.id}">삭제</button></div>`).join('')}</div></section>`:''}`;
+  refreshIncidentBanner();
   $('#install-app').onclick=()=>installApp(showDialog);
 }
 function settingsPage(){const state=model.read();main.innerHTML=settingsMainView({settings:settingsStore.get(),routeCount:state.routes.length});}
@@ -452,18 +453,23 @@ function confirmCancel(id){
 dialog.addEventListener('click',event=>{
  if(event.target.closest('[data-action=incident-tickets]'))dialog.close();
 });
-let incidentPhase;
+let incidentPhase,incidentTimer,openIncidentId;
 function refreshIncidentPhase(){
- const phase=model?.data.incident?.phase();
+ clearTimeout(incidentTimer);
+ const now=new Date(),next=nextIncidentBoundary(model,now);
+ if(Number.isFinite(next))incidentTimer=setTimeout(refreshIncidentPhase,Math.min(next-+now,2147483647));
+ const screen=document.body.dataset.screen,plan=model?.data.incident,active=incidentNotice(model,now);
+ refreshIncidentBanner(screen==='results'?q?.date:undefined);
+ if(openIncidentId&&openIncidentId!==active?.incident.id&&dialog.open&&dialog.querySelector('.rail-incident-details'))dialog.close();
+ const phase=`${plan?.phase(now)}:${plan?.rainPhase?.(now)}`;
  if(phase===incidentPhase||dialog.open)return;
  incidentPhase=phase;
- const screen=document.body.dataset.screen;
- if(screen==='results'&&!dialog.open)resultPage();
- else if(['home','search'].includes(screen))refreshIncidentBanner();
- else if(['tickets','station-info','station-timetable','my'].includes(screen)&&!dialog.open)render();
+ if(screen==='results'&&q.date>=kstDate(now))resultPage();
+ else if(['tickets','station-info','station-timetable'].includes(screen))render();
 }
 setInterval(refreshIncidentPhase,15000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshIncidentPhase();});
+dialog.addEventListener('close',()=>{openIncidentId=null;refreshIncidentPhase();});
 
 function render() {
   const route=location.hash.slice(1)||'home';
@@ -477,7 +483,7 @@ main.addEventListener('click',async e=>{
   const b=e.target.closest('[data-action]');if(!b){const card=e.target.closest('.train-card');if(card&&!e.target.closest('button,a,input,select'))card.querySelector('[data-action=book]:enabled')?.click();return;}if(b.disabled)return;
   const {action,value,index}=b.dataset;
   try {
-    if(action==='incident-notice'){const notice=incidentNotice(model);if(notice)showDialog('사고 시뮬레이션 운행 조정',incidentDetails(model,notice,esc));}
+    if(action==='incident-notice'){const notice=incidentNotice(model);if(notice){openIncidentId=notice.incident.id;showDialog('사고 시뮬레이션 운행 조정',incidentDetails(model,notice,esc));}}
     if(action==='nav'){if(value==='search')homeTab='booking';go(value);}
     if(action==='detail')details(results[index].train,q);
     if(action==='draft-detail')details(model.byKey.get(draft.key),draft.q);
@@ -548,7 +554,7 @@ try {
   // presents the mixed product as one ticket document.
   window.loadTickets=()=>model.read().tickets.flatMap(t=>Array.isArray(t.seatSegments)?seatSegments(t).map((segment,index)=>({...t,...segment,id:`${t.id}:inventory:${index}`,parentTicketId:t.id,seatSegments:undefined,travelDate:segment.serviceDate||segment.travelDate})):[{...t,travelDate:t.serviceDate||t.travelDate}]);
   q=queryFromSettings(settingsStore.get(),model,kstDate());
-  render();
+  render();refreshIncidentPhase();
 } catch(error){main.innerHTML=heading('CONNECTION REQUIRED','데이터 연결을 확인해 주세요')+`<p>${esc(error.message)}</p><button onclick="location.reload()">다시 시도</button>`;}
 
 // Refresh schedule regions only: station/date inputs and open sheets retain focus and scroll.

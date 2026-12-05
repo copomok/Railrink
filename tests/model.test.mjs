@@ -1,4 +1,4 @@
-import {incidentClosure,incidentDetails,incidentNotice} from '../js/incident.js';
+import {incidentClosure,incidentDetails,incidentNotice,nextIncidentBoundary} from '../js/incident.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -49,8 +49,12 @@ test('shared incident notice, exact closure and station schedule follow the Kore
  const sourceRoute=model.data.mainlineMap.routes.find(route=>route.id==='boeun:0');
  const i=sourceRoute.stations.findIndex(station=>station.name==='회인');
  assert.deepEqual(Array.from(incidentClosure(model,at('10:30')).endpoints),Array.from(sourceRoute.stations.slice(i,i+2),({lat,lon})=>({lat,lon})));
- assert.equal(incidentClosure(model,at('18:30')),null);
- assert.equal(incidentNotice(model,at('18:30')).phase,'recovered');
+ assert.equal(nextIncidentBoundary(model,at('18:29')), +at('18:30'));
+ assert.equal(incidentNotice(model,at('18:19')).section,'회인–수한');
+ for(const time of ['18:20','18:30'])assert.equal(incidentNotice(model,at(time)).section,'회덕–대전');
+ assert.match(incidentDetails(model,incidentNotice(model,at('18:30')),String),/2026-12-06 11:00/);
+ assert.equal(incidentNotice(model,new Date('2026-12-06T11:00:00+09:00')),null);
+ assert.equal(incidentClosure(model,new Date('2026-12-06T11:00:00+09:00')),null);
  const row=(time,no)=>stationTimetable(model,'회인',time).find(item=>String(item.train.no)===no);
  assert.equal(row(at('10:29'),'1245').cancelled,false);
  for(const phaseTime of ['10:30','18:30']){

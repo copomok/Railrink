@@ -111,7 +111,7 @@ with tempfile.TemporaryDirectory(prefix='rail-map-') as directory:
    assert incident.locator('.rail-train-marker.selected').count()==0
    incident.clock.set_system_time(datetime.datetime(2026,12,5,9,30,tzinfo=datetime.timezone.utc))
    incident.clock.fast_forward(35000)
-   closure.wait_for(state='detached')
+   incident.locator('line.rail-incident-closure[aria-label*=회인]').wait_for(state='detached')
    assert incident.locator('.rail-incident-banner').count()==0
    assert '운휴' in incident.locator('.rail-sheet-primary').inner_text()
    booking=context.new_page();booking.on('pageerror',lambda error:errors.append(str(error)))
@@ -143,6 +143,19 @@ with tempfile.TemporaryDirectory(prefix='rail-map-') as directory:
    booking.get_by_label('예매 불가능 열차 제외').uncheck()
    booking.locator('#query-options-form [type=submit]').click()
    assert cancelled.is_visible()
+   notices=context.new_page();notices.on('pageerror',lambda error:errors.append(str(error)))
+   notices.clock.install(time=datetime.datetime(2026,12,5,9,19,50,tzinfo=datetime.timezone.utc))
+   notices.goto('http://127.0.0.1:4196/Railrink/#home')
+   banner=notices.locator('.rail-incident-banner')
+   assert '회인–수한' in banner.inner_text()
+   notices.clock.run_for(10000)
+   assert '회덕–대전' in banner.inner_text()
+   notices.get_by_role('button',name='운행 조정 보기').click()
+   assert '2026-12-06 11:00' in notices.locator('.rail-incident-details').inner_text()
+   notices.clock.set_system_time(datetime.datetime(2026,12,6,2,tzinfo=datetime.timezone.utc))
+   notices.clock.fast_forward(15000)
+   banner.wait_for(state='detached')
+   assert notices.locator('.rail-incident-details').is_hidden()
    assert not errors,errors
    print('PASS: representative trains, restored shared paths including Haengsin–Jugyo, no synthetic links, persistent full-screen map/settings, touch pinch, cursor zoom, marker selection without reframing, dismissible list and desktop layout, zero browser errors.')
    browser.close()
