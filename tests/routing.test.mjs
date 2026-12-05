@@ -1,6 +1,8 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {createModel} from '../js/model.js';import {serviceTimeline,stationId} from '../js/railway-time.js';
 import {operationSnapshot} from '../js/operations.js';
+import {activeTrainMarkers} from '../js/rail-map.js';
+import {trainMapSheetView} from '../js/rail-map-view.js';
 const trains=[
  {no:'A',grade:'KTX',line:'test',dest:'환승',stops:[{s:'출발',dep:'23:40'},{s:'통과',pass:true},{s:'환승',arr:'0:05',dep:'0:06'}]},
  {no:'B',grade:'KTX',line:'test',dest:'도착',stops:[{s:'환승',dep:'0:10'},{s:'도착',arr:'0:40'}]},
@@ -20,6 +22,19 @@ test('환승 검색은 선행 또는 후행 열차가 사고 운휴면 경로를
    {getItem:()=>null},()=>new Date('2026-10-29T03:00:00Z'));
   assert.equal(incidentModel.transfers(q).length,0,blocked);
  }
+});
+test('사고 운휴 열차는 운행 정보에 운휴로 표시하고 지도 위치를 생성하지 않는다',()=>{
+ const at=new Date('2026-10-29T14:45:00Z');
+ const incidentModel=createModel({...data,incident:{isCancelled:train=>train.no==='A'}},
+  {getItem:()=>null},()=>at);
+ const query={from:'출발',to:'환승',date:'2026-10-29'};
+ const snapshot=operationSnapshot(incidentModel,trains[0],query,at);
+ assert.equal(snapshot.trainPhase,'cancelled');
+ assert.equal(snapshot.phase,'cancelled');
+ assert.match(snapshot.label,/운휴/);
+ assert.equal(activeTrainMarkers(incidentModel,at).some(marker=>marker.train.no==='A'),false);
+ const sheet=trainMapSheetView({selection:{train:trains[0],snapshot,query,color:'#123'},route:{paths:[],missingSegments:0},esc:String});
+ assert.match(sheet,/사고 운휴/);
 });
 test('direct and transfer search reuse each train timetable instead of rebuilding every segment',()=>{
  let stopReads=0;const counted=createModel({...data,stops:t=>{stopReads++;return t.stops.filter(s=>!s.pass);}}, {getItem:()=>null},()=>new Date('2026-10-29T03:00:00Z'));

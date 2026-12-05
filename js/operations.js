@@ -5,10 +5,11 @@ const trainGlyph='<rect x="5" y="3" width="14" height="17" rx="4"/><path d="M8 7
 export function operationSnapshot(model,train,query,now=new Date()){
  const seg=model.segment(train,query.from,query.to);
  if(!seg)throw Error('선택 구간이 현재 시간표에 없습니다.');
+ const incidentCancelled=!!model.incidentBlocked?.(train,query,now);
  const serviceDate=model.serviceDate(train,query),base=midnight(serviceDate),timed=serviceTimeline(train.stops);
  let delay={phase:'none',current:0},error='';
  // The upstream simulation uses local Date getters. Never reinterpret another timezone as KST.
- if(now.getTimezoneOffset()===-540&&model.data.delayState){
+ if(!incidentCancelled&&now.getTimezoneOffset()===-540&&model.data.delayState){
   try{delay=model.data.delayState(train,serviceDate);}catch{error='운행 지연 정보를 읽지 못했습니다.';}
  }
  let timedIndex=-1;
@@ -45,12 +46,12 @@ export function operationSnapshot(model,train,query,now=new Date()){
  const first=nodes.find(n=>n.s===query.from&&n.depTime!==null);
  const last=nodes.find(n=>n.s===query.to&&n.arrTime!==null&&n.index>(first?.index??-1));
  const actualDep=first?.depTime??dep,actualArr=last?.arrTime??arr;
- const phase=+now<actualDep?'before':+now>=actualArr?'done':'running';
+ const phase=incidentCancelled?'cancelled':+now<actualDep?'before':+now>=actualArr?'done':'running';
  const serviceStops=nodes.filter(n=>n.stop),origin=serviceStops[0],terminal=serviceStops.at(-1);
- const trainPhase=+now<(origin.depTime??origin.arrTime)?'before':+now>=(terminal.arrTime??terminal.depTime)?'done':'running';
- const next=serviceStops.find(n=>(n.arrTime??n.depTime)>+now);
- const current=serviceStops.find(n=>n.arrTime!==null&&n.depTime!==null&&n.arrTime<=+now&&+now<n.depTime);
- const label=trainPhase==='before'?'운행을 준비중인 열차입니다':trainPhase==='done'?'운행이 종료된 열차입니다':current?`${current.s}역에 정차 중입니다`:next?`${next.s}역으로 이동 중입니다`:'종착역으로 이동 중입니다';
+ const trainPhase=incidentCancelled?'cancelled':+now<(origin.depTime??origin.arrTime)?'before':+now>=(terminal.arrTime??terminal.depTime)?'done':'running';
+ const next=incidentCancelled?null:serviceStops.find(n=>(n.arrTime??n.depTime)>+now);
+ const current=incidentCancelled?null:serviceStops.find(n=>n.arrTime!==null&&n.depTime!==null&&n.arrTime<=+now&&+now<n.depTime);
+ const label=incidentCancelled?'사고로 운휴하는 열차입니다':trainPhase==='before'?'운행을 준비중인 열차입니다':trainPhase==='done'?'운행이 종료된 열차입니다':current?`${current.s}역에 정차 중입니다`:next?`${next.s}역으로 이동 중입니다`:'종착역으로 이동 중입니다';
  return {nodes,phase,trainPhase,label,next,current,delay,error,departure:actualDep,arrival:actualArr,
   fromIndex:first?.index??0,toIndex:last?.index??nodes.length-1,serviceDate,
   remaining:Math.max(0,Math.ceil((actualArr-+now)/60000)),now:+now};

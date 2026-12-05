@@ -88,7 +88,7 @@ export function createModel(data, storage, now = () => new Date()) {
     return seg?addDays(q.date,-Math.floor(seg.departureMinutes/1440)):q.date;
   }
 
-  function incidentBlocked(t,q){return !!data.incident?.isCancelled(t,serviceDate(t,q),now());}
+  function incidentBlocked(t,q,at=now()){return !!data.incident?.isCancelled(t,serviceDate(t,q),at);}
 
   function availability(t,q) {
     const state=data.inventory(t,q.from,q.to,serviceDate(t,q),q.cls);

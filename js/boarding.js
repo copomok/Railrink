@@ -43,16 +43,16 @@ export function boardingState(ticket,snapshot,now=Date.now(),{report=null,offlin
  const origin=stops[0],destination=stops.at(-1);
  const departure=origin?.depTime??snapshot?.departure??saved.departure,arrival=destination?.arrTime??snapshot?.arrival??saved.arrival;
  const hasTime=valid(departure)&&valid(arrival)&&arrival>departure;
- const cancelled=ticket.status!=='active'||verified?.status==='cancelled';
+ const cancelled=ticket.status!=='active'||verified?.status==='cancelled'||snapshot?.trainPhase==='cancelled';
  // A verified arrival is a historical fact, even after its report becomes stale/offline.
  const arrived=!!verified&&verified.status==='arrived'&&verified.arrivalStation===ticket.toStn;
- const stage=arrived||hasTime&&now>=arrival?'AFTER_ARRIVAL':fresh?.status==='running'||hasTime&&now>=departure?'ON_BOARD':'BEFORE_BOARDING';
+ const stage=cancelled?'BEFORE_BOARDING':arrived||hasTime&&now>=arrival?'AFTER_ARRIVAL':fresh?.status==='running'||hasTime&&now>=departure?'ON_BOARD':'BEFORE_BOARDING';
  const untilDeparture=hasTime?Math.ceil((departure-now)/60000):null,untilArrival=hasTime?Math.ceil((arrival-now)/60000):null;
  const departureDelay=hasTime?Math.max(0,Math.round((departure-saved.departure)/60000)):0;
  const arrivalDelay=hasTime?Math.max(0,Math.round((arrival-saved.arrival)/60000)):0;
  const delay=Math.max(departureDelay,arrivalDelay);
  const phase=cancelled?'운휴·취소':!hasTime?'운행 정보 확인 불가':arrived?'도착 완료':stage==='AFTER_ARRIVAL'?'도착 확인 중':stage==='ON_BOARD'?'운행 안내':delay?'출발 지연 예상':untilDeparture<=10?'출발 준비':'출발 예정';
- const position=hasTime&&stage==='ON_BOARD'?operationPosition({trainPhase:'running',now,nodes:routeNodes},routeNodes):null;
+ const position=!cancelled&&hasTime&&stage==='ON_BOARD'?operationPosition({trainPhase:'running',now,nodes:routeNodes},routeNodes):null;
  const progress=cancelled||!hasTime?0:arrived?100:now<departure?0:now>=arrival?100:position&&routeNodes.length>1?(position.index+position.fraction)/(routeNodes.length-1)*100:0;
  const current=position?routeNodes[position.index]:null,next=cancelled?null:stops.find(n=>(n.arrTime??n.depTime)>now&&n!==origin);
  const positionVerified=!!fresh&&typeof fresh.positionText==='string'&&!!fresh.positionText.trim();

@@ -14,6 +14,15 @@ const snapshot={departure:at('08:00'),arrival:at('10:00'),fromIndex:0,toIndex:3,
  {index:2,s:'대전',stop:true,arrTime:at('09:00'),depTime:at('09:10')},
  {index:3,s:'부산',stop:true,arrTime:at('10:00'),depTime:null}]};
 const state=(time,options={},ticket=t,snap=snapshot)=>boardingState(ticket,snap,at(time),options);
+test('사고 운휴 승차권은 탑승 도우미에서 운행·현재 위치를 생성하지 않는다',()=>{
+ const cancelled=state('08:30',{},t,{...snapshot,trainPhase:'cancelled'});
+ assert.equal(cancelled.cancelled,true);
+ assert.equal(cancelled.stage,'BEFORE_BOARDING');
+ assert.equal(cancelled.phase,'운휴·취소');
+ assert.equal(cancelled.position,null);
+ assert.equal(cancelled.progress,0);
+ assert.equal(cancelled.next,null);
+});
 test('time-derived stages never assert actual departure, boarding or arrival',()=>{
  for(const [time,minutes] of [['06:00',120],['07:30',30],['07:55',5]]){const s=state(time);assert.equal(s.stage,'BEFORE_BOARDING');assert.equal(s.untilDeparture,minutes);}
  assert.equal(state('08:00').stage,'ON_BOARD');assert.equal(state('08:00').phase,'운행 안내');
