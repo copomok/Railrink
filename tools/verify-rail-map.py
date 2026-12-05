@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory(prefix='rail-map-') as directory:
    context=browser.new_context(viewport={'width':480,'height':1040},device_scale_factor=3,timezone_id='Asia/Seoul',locale='ko-KR',is_mobile=True,has_touch=True)
    page=context.new_page();errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
    page.clock.install(time=datetime.datetime(2026,11,1,6,17,tzinfo=datetime.timezone.utc))
-   page.goto('http://127.0.0.1:4196/Railrink/#my',wait_until='domcontentloaded',timeout=60000)
+   page.goto('http://127.0.0.1:4196/Railrink/#home',wait_until='domcontentloaded',timeout=60000)
    page.wait_for_selector('a[href="#rail-map"]',timeout=60000);page.locator('a[href="#rail-map"]').click()
    page.wait_for_selector('#rail-map-canvas .rail-source-track',timeout=60000)
    assert page.locator('#rail-map-canvas .rail-source-track').count()==1
@@ -133,6 +133,16 @@ with tempfile.TemporaryDirectory(prefix='rail-map-') as directory:
    booking.clock.fast_forward(61000)
    cancelled.wait_for(state='detached')
    assert booking.url.endswith('#results')
+   booking.clock.set_system_time(datetime.datetime(2026,12,5,1,31,tzinfo=datetime.timezone.utc))
+   booking.locator('[data-query-open=conditions]').first.click()
+   booking.get_by_label('예매 불가능 열차 제외').check()
+   booking.locator('#query-options-form [type=submit]').click()
+   assert cancelled.count()==0
+   booking.locator('[data-query-open=conditions]').first.click()
+   assert booking.get_by_label('예매 불가능 열차 제외').is_checked()
+   booking.get_by_label('예매 불가능 열차 제외').uncheck()
+   booking.locator('#query-options-form [type=submit]').click()
+   assert cancelled.is_visible()
    assert not errors,errors
    print('PASS: representative trains, restored shared paths including Haengsin–Jugyo, no synthetic links, persistent full-screen map/settings, touch pinch, cursor zoom, marker selection without reframing, dismissible list and desktop layout, zero browser errors.')
    browser.close()

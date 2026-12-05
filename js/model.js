@@ -96,6 +96,12 @@ export function createModel(data, storage, now = () => new Date()) {
     const state=data.inventory(t,q.from,q.to,serviceDate(t,q),q.cls);
     return incidentBlocked(t,q)?{...state,eligible:false,available:0,reason:'incident_cancelled'}:state;
   }
+  function canBookJourney(train,q){
+    const seg=segment(train,q.from,q.to);
+    if(!seg||departure(seg,q.date)<=now()||incidentBlocked(train,q))return false;
+    const state=availability(train,q);
+    return state.eligible&&state.available>=+q.pax||flexible(train,q).length>0;
+  }
   function seats(t,q) {
     const cars=data.classCars(data.cars(data.formation(t.grade,t.no)),q.cls);
     data.virtualSeats(t.no,serviceDate(t,q),cars,q.from,q.to,q.cls);
@@ -238,7 +244,7 @@ export function createModel(data, storage, now = () => new Date()) {
     if(!state.watches.some(w=>w.key===trainKey&&JSON.stringify(w.q)===JSON.stringify(q))) state.watches.push({id:crypto.randomUUID(),key:trainKey,q:{...q}});
     return save(state);
   }
-  const model={conflictingTicket,data,trains,stations,stationRecords,key,byKey,read,save,migrateStoredTickets,search,segment,timetable,supportsClass,quoteFare,serviceDate,incidentBlocked,availability,seats,book,bookMany,cancel,cancelGroup,removeHistory,autoAssign,mixed,flexible,watch,departure,validateQuery};
+  const model={conflictingTicket,data,trains,stations,stationRecords,key,byKey,read,save,migrateStoredTickets,search,segment,timetable,supportsClass,quoteFare,serviceDate,incidentBlocked,availability,canBookJourney,seats,book,bookMany,cancel,cancelGroup,removeHistory,autoAssign,mixed,flexible,watch,departure,validateQuery};
   model.transfers=q=>{validateQuery(q);return findTransfers(model,q,now());};
   return model;
 }

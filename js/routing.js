@@ -4,6 +4,7 @@ import {dateAt,minuteOf} from './railway-time.js';
 export function findTransfers(model,q,now) {
  const min=Number(q.minWait??3),max=Number(q.maxWait??60),limit=Number(q.transferLimit??20);
  if(!Number.isInteger(min)||!Number.isInteger(max)||min<3||max<min||max>180||!Number.isInteger(limit)||limit<1||limit>20)throw Error('환승 대기는 3~180분, 결과는 1~20건 범위로 지정하세요.');
+ const bookableLegs=new Map();
  const first=[],byStation=new Map(),after=minuteOf(q.after),before=minuteOf(q.before);
  for(const train of model.trains){
   if(q.grade&&q.grade!=='all'&&q.grade!==train.grade)continue;
@@ -46,6 +47,11 @@ export function findTransfers(model,q,now) {
   if(q.sort!=='fare'&&paths.length===limit&&compare(rank,paths.at(-1))>=0)continue;
   const legs=[{...a,key:firstKey,q:{...q,to:a.seg.to,date:firstDate},fare:model.quoteFare(a.train,q.from,a.seg.to,q.cls)},{...b,key:secondKey,dep,arr:arrival,q:{...q,from:a.seg.to,date:secondDate},fare:model.quoteFare(b.train,a.seg.to,q.to,q.cls)}];
   if(legs.some(leg=>model.incidentBlocked(leg.train,leg.q)))continue;
+  if(q.excludeUnavailable&&!legs.every(leg=>{
+   const key=JSON.stringify([leg.key,leg.q.date,leg.q.from,leg.q.to]);
+   if(!bookableLegs.has(key))bookableLegs.set(key,model.canBookJourney(leg.train,leg.q));
+   return bookableLegs.get(key);
+  }))continue;
   addPath({key:pathKey,legs,via:a.seg.to,wait,duration,fare:legs[0].fare+legs[1].fare,departure:a.dep,arrival});
    }
   }

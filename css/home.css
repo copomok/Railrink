@@ -109,3 +109,13 @@ body:is([data-screen=home],[data-screen=search]) .layout { padding:0 20px 95px; 
 
 /* Preserve the existing heading typography and spacing; long copy may wrap. */
 .home-greeting h1>span{display:block;word-break:keep-all;overflow-wrap:anywhere}
+
+.home-map-entry{display:flex;align-items:center;gap:14px;padding:15px;min-height:76px;margin:14px 0;border:1px solid var(--product-border,#dce4f0);border-radius:16px;background:var(--product-surface,#fff);color:var(--product-text,#172033);text-decoration:none}
+.home-map-entry:hover{border-color:var(--product-blue,#176cf4)}
+.home-map-entry>span:nth-child(2){display:grid;flex:1;gap:3px;min-width:0}
+.home-map-entry small{color:var(--product-muted,#5c6c80)}
+.home-map-icon{display:grid;place-items:center;width:42px;height:42px;border-radius:13px;background:#e8f1ff;color:#1760c5;flex:none}
+.home-map-entry svg{width:21px;height:21px}
+.home-map-entry:focus-visible{outline:3px solid #176cf4;outline-offset:3px}
+[data-theme=dark] .home-map-icon{background:#243c5e;color:#b2d1ff}
+@media(min-width:1024px){.home-map-entry{grid-column:1/-1;margin:0}}

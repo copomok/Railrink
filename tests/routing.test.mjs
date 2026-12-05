@@ -58,3 +58,12 @@ test('mixed seated/standing runs retain calendar rollover and save with atomic v
  assert.deepEqual(model.flexible(train,{from:'A',to:'C',date:'2026-10-30',pax:1,cls:'standing'}),runs);
  const drafts=runs.map(r=>({...r,seats:r.q.cls==='standing'?[]:['1호차 1A'],names:['검증'],discount:'none'}));const tickets=model.bookMany(drafts,{type:'mixed'});assert.equal(tickets.length,1);assert.equal(model.read().tickets.length,1);assert.equal(tickets[0].groupId,undefined);assert.equal(tickets[0].sameTrain,true);assert.equal(tickets[0].fromStn,'A');assert.equal(tickets[0].toStn,'C');assert.equal(tickets[0].seatSegments.length,2);assert.equal(tickets[0].seatSegments[1].seats.length,0);assert.equal(tickets[0].totalFare,2000);
 });
+
+test('bookable-only transfers skip sold-out legs before applying the result limit',()=>{
+ const later={...trains[1],no:'D',stops:[{s:'환승',dep:'0:12'},{s:'도착',arr:'0:44'}]};
+ const filtered=createModel({...data,trains:[...trains,later],
+  inventory:train=>({eligible:true,available:train.no==='B'?0:4})
+ },{getItem:()=>null},()=>new Date('2026-10-29T03:00:00Z'));
+ assert.equal(filtered.transfers({...q,transferLimit:1})[0].legs[1].train.no,'B');
+ assert.equal(filtered.transfers({...q,transferLimit:1,excludeUnavailable:true})[0].legs[1].train.no,'D');
+});
