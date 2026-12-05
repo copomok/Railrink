@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createSettingsStore,defaultSettings,queryFromSettings,currentKstClock,formatClock,seatOptions,SETTINGS_KEY} from '../js/settings.js';
+import {createSettingsStore,defaultSettings,queryFromSettings,searchAfterForDate,currentKstClock,formatClock,seatOptions,SETTINGS_KEY} from '../js/settings.js';
 
 const model={stationRecords:[{id:'nimby:1',name:'서울'},{id:'nimby:2',name:'부산'}],data:{classes:{general:{},special:{},standing:{}}}};
 const memoryStorage=()=>{const values=new Map();return {values,getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)};};
@@ -30,4 +30,12 @@ test('durable async settings save succeeds when compatibility localStorage is fu
  const quota=()=>{const error=Error('full');error.name='QuotaExceededError';throw error;},legacyStorage={getItem:()=>null,setItem:quota};
  const store=createSettingsStore({model,storage,legacyStorage}),next=store.get();next.search.routeOrder='transfer';const saving=store.save(next);
  assert.equal(store.get().search.routeOrder,'direct');release();await saving;assert.equal(store.get().search.routeOrder,'transfer');assert.equal(JSON.parse(raw).search.routeOrder,'transfer');
+});
+
+
+test('current-time searches only use the clock for the current Korean date',()=>{
+ const now=new Date('2026-11-01T15:17:00Z');
+ assert.equal(queryFromSettings(defaultSettings(),model,'2026-11-02',now).after,'00:17');
+ assert.equal(queryFromSettings(defaultSettings(),model,'2026-11-03',now).after,'');
+ assert.equal(searchAfterForDate({defaultTimeMode:'manual',after:'08:30'},'2026-11-03',now),'08:30');
 });

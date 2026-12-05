@@ -24,7 +24,7 @@ import {displayClock,minuteOf,dateAt,clockAt} from './railway-time.js';
 import {homeView} from './home.js';
 import {journeyState, upcomingJourneys} from './journey.js';
 import {createModel, kstDate, addDays, STORE_KEY} from './model.js';
-import {createSettingsStore,defaultSettings,queryFromSettings,seatOptions,stationIdFor,formatClock,currentKstClock,SETTINGS_KEY} from './settings.js';
+import {createSettingsStore,defaultSettings,queryFromSettings,seatOptions,stationIdFor,formatClock,searchAfterForDate,SETTINGS_KEY} from './settings.js';
 import {moreView,settingsMainView,searchSettingsView,seatSettingsView,alertsSettingsView,boardingSettingsView,appearanceSettingsView,routesSettingsView,dataSettingsView,privacySettingsView,aboutSettingsView} from './settings-view.js';
 const $ = s => document.querySelector(s);
 const esc = v => String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -74,9 +74,25 @@ const routeSummary=(t,query)=>{const seg=model.segment(t,query.from,query.to),mi
 function queryForm(){return `<form id="search-form" class="search-card"><div class="home-fields"><div class="stations"><button type="button" class="station-control" data-station="from"><span><small>출발역</small><b>${esc(q.from)||'선택'}</b></span></button><button type="button" id="swap" class="swap" aria-label="출발역과 도착역 바꾸기">${icon('swap')}</button><button type="button" class="station-control" data-station="to"><span><small>도착역</small><b>${esc(q.to)||'선택'}</b></span></button></div><button type="button" class="date-control" id="open-date"><span><small>가는 날</small><b>${dateLabel(q.date,true)}${q.after?' '+esc(q.after):''}</b></span>${icon('calendar')}</button><button type="button" id="open-passengers" class="passenger-control"><span><small>인원</small><b>승객 ${q.pax}명 <em>· ${model.data.classes[q.cls].label}</em></b></span>${icon('user')}</button></div><button class="primary search-submit" type="submit">${changing?'변경할 열차 조회':'열차 조회하기'} <span aria-hidden="true">→</span></button></form>`;}
 function searchOptions(){return `<details class="home-options" ${roundTrip?'open':''}><summary>왕복 검색 옵션</summary><div class="trip-controls"><button type="button" id="roundtrip" role="switch" aria-checked="${roundTrip}">${icon('round')}<b>왕복</b><i class="toggle"></i></button></div>${roundTrip?`<button type="button" id="return-date" class="return-date">오는 날 ${dateLabel(returnDate)} ${icon('down')}</button>`:''}</details>`;}
 function datePicker(returning=false){
- showDialog(returning?'오는 날 선택':'출발일 선택',`<form id="date-form"><label>날짜<input type="date" name="date" min="${returning?q.date:kstDate()}" max="${addDays(kstDate(),30)}" value="${returning?returnDate:q.date}" required></label>${returning?'':`<label>출발 기준 시각<input type="time" name="after" value="${esc(q.after)}"></label>`}<div class="date-quick"><button type="button" data-day="0">오늘</button><button type="button" data-day="1">내일</button><button type="button" data-day="${(6-new Date(kstDate()+'T12:00:00').getDay()+7)%7}">주말</button></div><button type="submit" class="primary">선택 완료</button></form>`);
- dialog.querySelectorAll('[data-day]').forEach(b=>b.onclick=()=>$('#date-form').elements.date.value=addDays(kstDate(),+b.dataset.day));
- $('#date-form').onsubmit=e=>{e.preventDefault();const d=e.target.elements.date.value;if(returning)returnDate=d;else {q.date=d;q.after=e.target.elements.after.value;q.defaultTimeMode='manual';if(returnDate<d)returnDate=d;}dialog.close();searchPage();$(returning?'#return-date':'#open-date').focus({preventScroll:true});};
+ showDialog(returning?'오는 날 선택':'출발일 선택',`<form id="date-form"><label>날짜<input type="date" name="date" min="${returning?q.date:kstDate()}" max="${addDays(kstDate(),30)}" value="${returning?returnDate:q.date}" required></label>${returning?'':`<label>출발 기준 시각<input type="time" name="after" value="${esc(searchAfterForDate(q))}"></label>`}<div class="date-quick"><button type="button" data-day="0">오늘</button><button type="button" data-day="1">내일</button><button type="button" data-day="${(6-new Date(kstDate()+'T12:00:00').getDay()+7)%7}">주말</button></div><button type="submit" class="primary">선택 완료</button></form>`);
+ const form=$('#date-form'),{date,after}=form.elements;
+ let timeEdited=false;
+ if(after)after.oninput=()=>{timeEdited=true;};
+ const updateTime=()=>{if(after&&!timeEdited)after.value=searchAfterForDate(q,date.value);};
+ date.oninput=updateTime;
+ dialog.querySelectorAll('[data-day]').forEach(button=>button.onclick=()=>{
+  date.value=addDays(kstDate(),+button.dataset.day);updateTime();
+ });
+ form.onsubmit=e=>{
+  e.preventDefault();
+  const day=date.value;
+  if(returning)returnDate=day;
+  else{
+   q={...q,date:day,after:timeEdited?after.value:searchAfterForDate(q,day),defaultTimeMode:timeEdited?'manual':q.defaultTimeMode};
+   if(returnDate<day)returnDate=day;
+  }
+  dialog.close();searchPage();$(returning?'#return-date':'#open-date').focus({preventScroll:true});
+ };
 }
 function stationPicker(which){
  openStationPicker({model,current:q[which],which,recent:recent(),showDialog,dialog,esc,notify,fail,onChoose:st=>{q[which]=st;searchPage();main.querySelector(`[data-station=${which}]`).focus({preventScroll:true});}});
@@ -105,7 +121,7 @@ function searchPage(){
  main.querySelectorAll('[data-recent]').forEach(b=>b.onclick=()=>{q={...q,...recent()[+b.dataset.recent]};searchPage();});
  $('#roundtrip').onclick=()=>{roundTrip=!roundTrip;if(!returnDate||returnDate<q.date)returnDate=q.date;searchPage();};if($('#return-date'))$('#return-date').onclick=()=>datePicker(true);
  for(const [id,key] of [['min-wait','minWait'],['max-wait','maxWait'],['transfer-limit','transferLimit']])if($('#'+id))$('#'+id).onchange=e=>q[key]=+e.target.value;
- $('#search-form').onsubmit=e=>{e.preventDefault();try{if(q.defaultTimeMode==='current')q.after=currentKstClock();model.validateQuery(q);if(roundTrip&&returnDate<q.date)throw Error('오는 날은 가는 날 이후로 선택하세요.');for(const key of ['tourSystem','tourGrade','tourProductId','tourSegmentIndex','before'])delete q[key];q.grade='all';saveRecent();visibleCount=12;journeyDrafts=[];selectingReturn=false;bookingQuery={...q};go('results');}catch(error){fail(error);}};
+ $('#search-form').onsubmit=e=>{e.preventDefault();try{q.after=searchAfterForDate(q);model.validateQuery(q);if(roundTrip&&returnDate<q.date)throw Error('오는 날은 가는 날 이후로 선택하세요.');for(const key of ['tourSystem','tourGrade','tourProductId','tourSegmentIndex','before'])delete q[key];q.grade='all';saveRecent();visibleCount=12;journeyDrafts=[];selectingReturn=false;bookingQuery={...q};go('results');}catch(error){fail(error);}};
 
 }
 function resultPage(){
@@ -131,7 +147,7 @@ function resultPage(){
  main.querySelectorAll('[data-tour-direction]').forEach(b=>b.onclick=()=>{const direction=tourSystem.directions.find(d=>d.id===b.dataset.tourDirection),t=direction.trains[0];q={...q,from:t.from,to:t.to,after:''};resultPage();});
  main.querySelectorAll('[data-query-open]').forEach(b=>b.onclick=()=>openQueryOptions(b.dataset.queryOpen));
  $('#sort').value=q.sort;$('#sort').onchange=e=>{q.sort=e.target.value;resultPage();};
- main.querySelectorAll('[data-result-date]').forEach(b=>b.onclick=()=>{q.date=b.dataset.resultDate;visibleCount=12;resultPage();});
+ main.querySelectorAll('[data-result-date]').forEach(b=>b.onclick=()=>{q.date=b.dataset.resultDate;q.after=searchAfterForDate(q);visibleCount=12;resultPage();});
  if(results.length>visibleCount)$('#more').innerHTML='<button class="load-more" data-action="more">열차 더 보기</button>';
 
  disposeInventory=observeInventory(main.querySelectorAll('[data-inventory],[data-transfer-inventory]'),el=>{
@@ -149,7 +165,7 @@ function resultPage(){
 }
 let selectedTransfer=0;
 function routeDetailPage(){const r=transferResults[selectedTransfer];if(!r){go('results');return;}main.innerHTML=transferDetail({r,index:selectedTransfer,model,esc,grade,won,duration,clock});}
-function openQueryOptions(tab='conditions'){queryOptions({model,query:q,tab,showDialog,dialog,esc,onApply:next=>{next.defaultTimeMode='manual';delete next.tourSystem;delete next.tourGrade;if(next.tourProductId&&tourPlan){const index=Number(next.tourSegmentIndex||0);saveTourPlan({...tourPlan,includeTransfer:next.includeTransfer,pax:next.pax,cls:next.cls,segments:tourPlan.segments.map((segment,i)=>i===index?{...segment,from:next.from,to:next.to,date:next.date,start:next.after,end:next.before}:segment)});}q=next;visibleCount=12;resultPage();}});}
+function openQueryOptions(tab='conditions'){queryOptions({model,query:q,tab,showDialog,dialog,esc,onApply:next=>{delete next.tourSystem;delete next.tourGrade;if(next.tourProductId&&tourPlan){const index=Number(next.tourSegmentIndex||0);saveTourPlan({...tourPlan,includeTransfer:next.includeTransfer,pax:next.pax,cls:next.cls,segments:tourPlan.segments.map((segment,i)=>i===index?{...segment,from:next.from,to:next.to,date:next.date,start:next.after,end:next.before}:segment)});}q=next;visibleCount=12;resultPage();}});}
 function makeDraft(key,query){return {key,q:{...query},seats:[],discount:'none',discounts:Array(+query.pax).fill('none')};}
 function bookingOptions(index,transfer=false){
  const r=transfer?transferResults[index]:results[index];if(!r)return;
@@ -218,7 +234,7 @@ function nextJourneySeat(){
   const first=journeyDrafts[0].q,last=journeyDrafts.at(-1),seg=model.segment(model.byKey.get(last.key),last.q.from,last.q.to),arrival=+model.departure(seg,last.q.date)+seg.duration*60000;
   returnDate=returnDate<dateAt(arrival)?dateAt(arrival):returnDate;
   const returnSegment=tourPlan?.productId===bookingQuery.tourProductId?tourPlan.segments[1]:null;
-  q={...bookingQuery,from:first.to,to:first.from,date:returnDate,after:returnSegment?.start||'',before:returnSegment?.end||'',grade:'all',family:'all',tourSegmentIndex:returnSegment?1:bookingQuery.tourSegmentIndex};
+  q={...bookingQuery,from:first.to,to:first.from,date:returnDate,defaultTimeMode:'manual',after:returnSegment?.start||'',before:returnSegment?.end||'',grade:'all',family:'all',tourSegmentIndex:returnSegment?1:bookingQuery.tourSegmentIndex};
   // Transfer outbound origin/destination come from the original search, not its first leg.
   q.from=bookingQuery.to;q.to=bookingQuery.from;if(q.date===dateAt(arrival)&&(!q.after||minuteOf(q.after)<minuteOf(clockAt(arrival))))q.after=clockAt(arrival);
   selectingReturn=true;go('results');
@@ -262,7 +278,7 @@ function completePage(){
  const seatSummary=mixed?mixedSegments.map((item,i)=>`<p>${i===0?icon('seat'):''}<b>${esc(item.fromStn)} → ${esc(item.toStn)}</b> · ${esc(model.data.classes[item.seatClass]?.label||item.seatClass)} · ${esc(item.seats.join(' · ')||'지정 좌석 없음')}</p>`).join(''):`<p>${icon('seat')}${model.data.classes[t.seatClass].label} · ${t.seats.map(esc).join(', ')}</p>`;
  main.innerHTML=`<div class="completion-heading"><div class="success-mark">${icon('check')}</div><h2>${nextTour>=0?'구간 예매가 완료되었습니다':'예약이 완료되었습니다'}</h2><p>${mixed?'입석+좌석 승차권 1매가 저장되었습니다.':`승차권 ${lastTickets.length||1}개가 저장되었습니다.`}${nextTour>=0?` 전체 ${tourPlan.segments.length}개 중 ${tourPlan.segments.filter(segment=>segment.booked).length}개 구간을 예매했습니다.`:''}</p></div>${mixedPlan}<div class="reservation-number"><span>예약번호</span><b>${esc(t.id.slice(3,11).toUpperCase())}</b></div><section class="complete-ticket"><div class="card-top"><div>${grade(train)}</div><span>${dateLabel(t.travelDate)}</span></div>${routeSummary(train,query)}<div class="complete-meta">${seatSummary}<p>${icon('user')}승객 ${t.passengerCount}명</p></div><div class="complete-total"><span>${mixed?'승차권':'전체 여정'} 결제 금액</span><b>${won(t.totalFare)}</b></div></section><div class="payment-option completion-payment">${icon('card')}<b>결제 완료</b></div>${nextTour>=0?`<button class="primary complete-action" id="book-next-tour-segment">${esc(product?.shortName||'여행')} 다음 구간 조회</button><p class="notice">남은 구간은 각각 열차와 좌석을 선택해 예매합니다.</p>`:'<button class="primary complete-action" data-action="nav" data-value="tickets">승차권 확인</button>'}<button class="outline complete-action" data-action="nav" data-value="tickets">예매 내역으로</button>${returnJourney?'<button class="outline complete-action" id="book-return">오는 열차 조회</button>':''}<p class="notice">승차 전 출발 시각과 승강장을 확인해 주세요.</p>`;
  if($('#book-return'))$('#book-return').onclick=()=>{q={...q,...returnJourney,grade:'all',family:'all',after:''};returnJourney=null;go('results');};
- if($('#book-next-tour-segment'))$('#book-next-tour-segment').onclick=()=>{const index=nextUnbookedTourSegment(tourPlan);if(index<0){go('tickets');return;}q={...q,...tourSegmentQuery(tourPlan,index),minWait:3,maxWait:60,transferLimit:20};bookingQuery={...q};completedTourSegment=false;visibleCount=12;go('results');};
+ if($('#book-next-tour-segment'))$('#book-next-tour-segment').onclick=()=>{const index=nextUnbookedTourSegment(tourPlan);if(index<0){go('tickets');return;}q={...q,...tourSegmentQuery(tourPlan,index),defaultTimeMode:'manual',minWait:3,maxWait:60,transferLimit:20};bookingQuery={...q};completedTourSegment=false;visibleCount=12;go('results');};
 }
 let ticketFilter='active',ticketDate='',ticketCalendar=false,ticketMonth=kstDate().slice(0,7);
 function ticketsPage(){
@@ -331,7 +347,7 @@ function tourItineraryPage(){
   else {model.validateQuery({...q,from:values.from.trim(),to:values.to.trim(),date:values.date,pax:+values.pax,cls:values.cls,after:product.segments[0].start,before:product.segments[0].end});const missing=[...new Set(product.segments.slice(1).flatMap(segment=>[segment.from,segment.to]).filter(station=>!model.stations.includes(station)))];if(missing.length)throw Error(`${missing.join(', ')} 역이 열차 DB에 없어 일정을 조회할 수 없습니다.`);}
   let plan=buildTourPlan(product,{date:values.date,durationId:values.durationId,from:values.from.trim(),to:values.to.trim(),pax:+values.pax,cls:values.cls,includeTransfer});
   if(!product.segments)plan={...plan,segments:plan.segments.map((segment,index)=>index===0?{...segment,start:values.outStart,end:values.outEnd}:{...segment,start:values.returnStart,end:values.returnEnd})};
-  saveTourPlan(plan);q={...q,...tourSegmentQuery(plan,0),minWait:3,maxWait:60,transferLimit:20};roundTrip=!product.segments;returnDate=plan.segments.at(-1).date;selectingReturn=false;changing=null;journeyDrafts=[];bookingQuery={...q};visibleCount=12;go('results');
+  saveTourPlan(plan);q={...q,...tourSegmentQuery(plan,0),defaultTimeMode:'manual',minWait:3,maxWait:60,transferLimit:20};roundTrip=!product.segments;returnDate=plan.segments.at(-1).date;selectingReturn=false;changing=null;journeyDrafts=[];bookingQuery={...q};visibleCount=12;go('results');
  }catch(error){fail(error);}};
 }
 function travelPage() {
@@ -495,7 +511,7 @@ main.addEventListener('click',async e=>{
      const system=tourismGroups(model).find(g=>g.grade===selectedTourGrade)?.systems.find(s=>s.id===value);
      if(!system)throw Error('계통을 다시 선택해 주세요.');
      const direction=system.directions.find(d=>d.id==='down')||system.directions[0],t=direction.trains[0];
-     const next={...q,from:t.from,to:t.to,date:$('#tour-date').value,grade:selectedTourGrade,family:'all',transfer:false,after:'',before:'',cls:'general',sort:'departure',tourGrade:selectedTourGrade,tourSystem:system.id};
+     const next={...q,from:t.from,to:t.to,date:$('#tour-date').value,grade:selectedTourGrade,family:'all',transfer:false,defaultTimeMode:'manual',after:'',before:'',cls:'general',sort:'departure',tourGrade:selectedTourGrade,tourSystem:system.id};
      for(const key of ['tourProductId','tourSegmentIndex','includeTransfer'])delete next[key];
      model.validateQuery(next);q=next;roundTrip=false;selectingReturn=false;changing=null;journeyDrafts=[];go('results');
     }

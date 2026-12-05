@@ -15,6 +15,24 @@ with tempfile.TemporaryDirectory(prefix='raillink-ticketing-') as directory:
    page.screenshot(path=str(out/'01-home.png'),full_page=True)
    for field,station in [('from','서울'),('to','부산')]:
     page.locator('[data-station='+field+']').click();page.locator('#station-query').fill(station);page.locator('[data-st="'+station+'"]').click()
+   page.locator('#open-date').click()
+   assert page.locator('#date-form [name=after]').input_value()=='12:00'
+   page.get_by_role('button',name='내일',exact=True).click()
+   assert page.locator('#date-form [name=after]').input_value()==''
+   page.locator('#date-form [type=submit]').click()
+   page.locator('#search-form [type=submit]').click()
+   page.wait_for_selector('.train-card')
+   first_departure=lambda: int(page.locator('.train-card').first.get_attribute('data-result-departure'))
+   kst=datetime.timezone(datetime.timedelta(hours=9))
+   assert datetime.datetime.fromtimestamp(first_departure()/1000,kst).hour<12
+   page.locator('[data-result-date="2026-10-29"]').click()
+   assert datetime.datetime.fromtimestamp(first_departure()/1000,kst).hour>=12
+   page.locator('[data-query-open=conditions]').first.click()
+   page.locator('#query-options-form [name=date]').fill('2026-10-30')
+   assert page.locator('#query-options-form [name=after]').input_value()==''
+   page.locator('#query-options-form [type=submit]').click()
+   assert datetime.datetime.fromtimestamp(first_departure()/1000,kst).hour<12
+   page.locator('[data-nav=search]').click()
    page.locator('#open-date').click();page.get_by_role('button',name='내일',exact=True).click();page.locator('[name=after]').fill('10:00');page.locator('#date-form [type=submit]').click();search_started=time.perf_counter();page.locator('#search-form [type=submit]').click();page.wait_for_selector('[data-action=book]:enabled');combined_elapsed=time.perf_counter()-search_started;assert combined_elapsed<3;assert page.locator('[data-query-open=route]').count()==1
    assert page.locator('.direct-group').count()==1 and page.locator('.transfer-group').count()==1;assert page.locator('.direct-group').bounding_box()['y']<page.locator('.transfer-group').bounding_box()['y']
    page.wait_for_function("document.querySelector('.train-card')?.dataset.inventoryTone");assert page.locator('.train-card .inventory-status').first.inner_text() in ['여유','보통','혼잡','입석','매진','판매 전']

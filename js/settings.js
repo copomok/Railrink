@@ -1,3 +1,5 @@
+import {dateAt} from './railway-time.js';
+
 export const SETTINGS_KEY='raillink.settings.v1';
 export const SETTINGS_VERSION=1;
 
@@ -62,9 +64,13 @@ export function stationIdFor(model,name){return model.stationRecords.find(statio
 export function currentKstClock(now=new Date()){
  return new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(now);
 }
+export function searchAfterForDate(query,date=query.date,now=new Date()){
+ if(query.defaultTimeMode!=='current')return query.after||'';
+ return date===dateAt(+now)?currentKstClock(now):'';
+}
 export function queryFromSettings(settings,model,date,now=new Date()){
  const s=settings.search,t=settings.transfer;
- return {from:stationName(model,s.fromStationId),to:stationName(model,s.toStationId),date,pax:s.pax,cls:s.cls,grade:'all',family:s.family,sort:s.sort,after:s.timeMode==='current'?currentKstClock(now):s.timeMode==='fixed'?s.fixedTime:'',defaultTimeMode:s.timeMode,transfer:s.routeMode==='transfer',includeTransfer:s.routeMode==='both',minWait:t.minWait,maxWait:t.maxWait,transferLimit:20,showSoldOut:s.showSoldOut,hideDeparted:s.hideDeparted,directFirst:s.routeOrder!=='transfer'};
+ return {from:stationName(model,s.fromStationId),to:stationName(model,s.toStationId),date,pax:s.pax,cls:s.cls,grade:'all',family:s.family,sort:s.sort,after:searchAfterForDate({defaultTimeMode:s.timeMode,after:s.timeMode==='fixed'?s.fixedTime:''},date,now),defaultTimeMode:s.timeMode,transfer:s.routeMode==='transfer',includeTransfer:s.routeMode==='both',minWait:t.minWait,maxWait:t.maxWait,transferLimit:20,showSoldOut:s.showSoldOut,hideDeparted:s.hideDeparted,directFirst:s.routeOrder!=='transfer'};
 }
 export function seatOptions(settings){return {position:settings.seat.position,direction:settings.seat.direction,adjacent:settings.seat.adjacent,allowAlternative:settings.seat.allowAlternative};}
 export function formatClock(value,mode='24'){

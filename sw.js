@@ -1,4 +1,4 @@
-const CACHE='raillink-20261107-home-map-bookable-filter-13';
+const CACHE='raillink-20261107-future-date-search-14';
 const SHELL=['./','./index.html',/* APP_ASSETS */];
 const allowed=url=>url.origin===self.location.origin&&(url.pathname.startsWith(new URL('./',self.location).pathname)||url.pathname.startsWith('/NIMBYRAILTABLE/'));
 self.addEventListener('notificationclick',event=>{
