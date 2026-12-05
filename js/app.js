@@ -9,7 +9,7 @@ import {tourProductById,buildTourPlan,tourSegmentQuery,markTourSegmentBooked,nex
 import {openAppStorage,openBookingStorage} from './booking-storage.js';
 import {queryOptions} from './query-options.js';
 import {initPWA,installApp} from './pwa.js';
-import {resultHeader,trainResult,transferResult,transferDetail} from './search-view.js';
+import {adjacentNotice,resultHeader,trainResult,transferResult,transferDetail} from './search-view.js';
 import {seatsView} from './seats-view.js';
 import {openStationPicker} from './station-picker.js';
 import {previewPass,travelBoard} from './travel-tools.js';
@@ -71,7 +71,7 @@ const notice = '';
 const heading = (k,title,sub='') => `<div class="page-head"><h2>${title}</h2>${sub?`<p>${sub}</p>`:''}</div>`;
 const grade=t=>`<span class="grade-name" style="--grade:${esc(model.data.colors[t.grade]||'#2266db')}">${esc(model.data.grades[t.grade]||t.grade)}</span> <b class="train-no">${esc(t.no)}</b>`;
 const routeSummary=(t,query)=>{const seg=model.segment(t,query.from,query.to),mins=model.data.duration(seg.dep,seg.arr),showDuration=settingsStore?.get().appearance.duration!==false;return `<div class="journey-line"><div><strong>${clock(seg.dep)}</strong><span>${esc(query.from)}</span></div><div class="journey-mid"><i></i>${showDuration?`<small>${duration(mins)}${minuteOf(seg.arr)<minuteOf(seg.dep)?' · 익일':''}</small>`:''}</div><div><strong>${clock(seg.arr)}</strong><span>${esc(query.to)}</span></div></div>`;};
-function queryForm(){return `<form id="search-form" class="search-card"><div class="home-fields"><div class="stations"><button type="button" class="station-control" data-station="from"><span><small>출발역</small><b>${esc(q.from)||'선택'}</b></span></button><button type="button" id="swap" class="swap" aria-label="출발역과 도착역 바꾸기">${icon('swap')}</button><button type="button" class="station-control" data-station="to"><span><small>도착역</small><b>${esc(q.to)||'선택'}</b></span></button></div><button type="button" class="date-control" id="open-date"><span><small>가는 날</small><b>${dateLabel(q.date,true)}${q.after?' '+esc(q.after):''}</b></span>${icon('calendar')}</button><button type="button" id="open-passengers" class="passenger-control"><span><small>인원</small><b>승객 ${q.pax}명 <em>· ${model.data.classes[q.cls].label}</em></b></span>${icon('user')}</button></div><button class="primary search-submit" type="submit">${changing?'변경할 열차 조회':'열차 조회하기'} <span aria-hidden="true">→</span></button></form>`;}
+function queryForm(){return `<form id="search-form" class="search-card"><div class="home-fields"><div class="stations"><button type="button" class="station-control" data-station="from"><span><small>출발역</small><b>${esc(q.from)||'선택'}</b></span></button><button type="button" id="swap" class="swap" aria-label="출발역과 도착역 바꾸기">${icon('swap')}</button><button type="button" class="station-control" data-station="to"><span><small>도착역</small><b>${esc(q.to)||'선택'}</b></span></button></div><button type="button" class="date-control" id="open-date"><span><small>가는 날</small><b>${dateLabel(q.date,true)}${q.after?' '+esc(q.after):''}</b></span>${icon('calendar')}</button><button type="button" id="open-passengers" class="passenger-control"><span><small>인원</small><b>승객 ${q.pax}명 <em>· ${model.data.classes[q.cls].label}</em></b></span>${icon('user')}</button></div><label class="home-adjacent-choice"><input type="checkbox" name="includeAdjacent" ${q.includeAdjacent?'checked':''}> 인접역 포함</label><button class="primary search-submit" type="submit">${changing?'변경할 열차 조회':'열차 조회하기'} <span aria-hidden="true">→</span></button></form>`;}
 function searchOptions(){return `<details class="home-options" ${roundTrip?'open':''}><summary>왕복 검색 옵션</summary><div class="trip-controls"><button type="button" id="roundtrip" role="switch" aria-checked="${roundTrip}">${icon('round')}<b>왕복</b><i class="toggle"></i></button></div>${roundTrip?`<button type="button" id="return-date" class="return-date">오는 날 ${dateLabel(returnDate)} ${icon('down')}</button>`:''}</details>`;}
 function datePicker(returning=false){
  showDialog(returning?'오는 날 선택':'출발일 선택',`<form id="date-form"><label>날짜<input type="date" name="date" min="${returning?q.date:kstDate()}" max="${addDays(kstDate(),30)}" value="${returning?returnDate:q.date}" required></label>${returning?'':`<label>출발 기준 시각<input type="time" name="after" value="${esc(searchAfterForDate(q))}"></label>`}<div class="date-quick"><button type="button" data-day="0">오늘</button><button type="button" data-day="1">내일</button><button type="button" data-day="${(6-new Date(kstDate()+'T12:00:00').getDay()+7)%7}">주말</button></div><button type="submit" class="primary">선택 완료</button></form>`);
@@ -121,6 +121,7 @@ function searchPage(){
  main.querySelectorAll('[data-recent]').forEach(b=>b.onclick=()=>{q={...q,...recent()[+b.dataset.recent]};searchPage();});
  $('#roundtrip').onclick=()=>{roundTrip=!roundTrip;if(!returnDate||returnDate<q.date)returnDate=q.date;searchPage();};if($('#return-date'))$('#return-date').onclick=()=>datePicker(true);
  for(const [id,key] of [['min-wait','minWait'],['max-wait','maxWait'],['transfer-limit','transferLimit']])if($('#'+id))$('#'+id).onchange=e=>q[key]=+e.target.value;
+ $('#search-form [name=includeAdjacent]').onchange=e=>{q.includeAdjacent=e.target.checked;};
  $('#search-form').onsubmit=e=>{e.preventDefault();try{q.after=searchAfterForDate(q);model.validateQuery(q);if(roundTrip&&returnDate<q.date)throw Error('오는 날은 가는 날 이후로 선택하세요.');for(const key of ['tourSystem','tourGrade','tourProductId','tourSegmentIndex','before'])delete q[key];q.grade='all';saveRecent();visibleCount=12;journeyDrafts=[];selectingReturn=false;bookingQuery={...q};go('results');}catch(error){fail(error);}};
 
 }
@@ -130,11 +131,11 @@ function resultPage(){
  if(!navigator.onLine){main.innerHTML='<div class="empty"><h2>오프라인에서는 새 열차를 조회할 수 없습니다</h2><p>저장된 승차권과 QR은 계속 확인할 수 있습니다.</p><a href="#tickets">저장된 승차권 보기</a></div>';return;}
  const tourSystem=tourismGroups(model).find(g=>g.grade===q.tourGrade)?.systems.find(s=>s.id===q.tourSystem);
  const product=tourProductById(q.tourProductId),includeTransfers=Boolean(q.includeTransfer&&!q.transfer);
- results=q.transfer?[]:model.search(q,{includeCancelled:true});
+ results=q.transfer?[]:model.search(q,{includeCancelled:true,includeAdjacent:q.includeAdjacent&&!tourSystem&&!product});
  if(tourSystem){const keys=new Set(tourSystem.directions.flatMap(d=>d.trains.map(t=>t.key)));results=results.filter(r=>keys.has(r.key));visibleCount=results.length;}
- if(q.excludeUnavailable)results=results.filter(r=>!r.cancelled&&model.canBookJourney(r.train,q));
+ if(q.excludeUnavailable)results=results.filter(r=>!r.cancelled&&model.canBookJourney(r.train,r.q));
  transferResults=(q.transfer||includeTransfers)?model.transfers(q):[];
- if(q.showSoldOut===false&&!q.excludeUnavailable){const available=leg=>{const state=model.availability(leg.train,leg.q);if(state.eligible&&state.available>=+leg.q.pax)return true;if(leg.q.cls!=='standing'){const standing=model.availability(leg.train,{...leg.q,cls:'standing'});return standing.eligible&&standing.available>=+leg.q.pax;}return false;};results=results.filter(r=>r.cancelled||available({train:r.train,q}));transferResults=transferResults.filter(r=>r.legs.every(available));}
+ if(q.showSoldOut===false&&!q.excludeUnavailable){const available=leg=>{const state=model.availability(leg.train,leg.q);if(state.eligible&&state.available>=+leg.q.pax)return true;if(leg.q.cls!=='standing'){const standing=model.availability(leg.train,{...leg.q,cls:'standing'});return standing.eligible&&standing.available>=+leg.q.pax;}return false;};results=results.filter(r=>r.cancelled||available({train:r.train,q:r.q}));transferResults=transferResults.filter(r=>r.legs.every(available));}
  const count=results.length+transferResults.length,segmentIndex=Number(q.tourSegmentIndex||0);
  const productContext=product?`<section class="tour-result-product"><small>${esc(product.name)}</small><div><b>${tourPlan?.segments?.length>2?`${segmentIndex+1}/${tourPlan.segments.length} 구간`:selectingReturn?'오는 편 선택':'가는 편 선택'}</b><span>추천 시간대 ${esc(q.after||'00:00')}~${esc(q.before||'24:00')}</span></div>${tourPlan?.segments?.length>2?`<div class="tour-progress">${tourPlan.segments.map((segment,index)=>`<i class="${segment.booked?'done':index===segmentIndex?'current':''}"></i>`).join('')}</div>`:''}</section>`:'';
  const directList=`<div id="results-list">${results.slice(0,visibleCount).map((r,i)=>trainResult({r,i,q,model,esc,grade,routeSummary,won,icon})).join('')}</div><div id="more"></div>`;
@@ -153,7 +154,7 @@ function resultPage(){
  disposeInventory=observeInventory(main.querySelectorAll('[data-inventory],[data-transfer-inventory]'),el=>{
   const transfer=el.dataset.transferInventory!==undefined,r=transfer?transferResults[+el.dataset.transferInventory]:results[+el.dataset.inventory];
   if(!r)return;
-  const legs=transfer?r.legs:[{train:r.train,q}],states=legs.map(l=>model.availability(l.train,l.q));
+  const legs=transfer?r.legs:[{train:r.train,q:r.q}],states=legs.map(l=>model.availability(l.train,l.q));
   const presentations=states.map((state,i)=>{const leg=legs[i],standing=leg.q.cls==='standing';let standingAvailable=false;if(!standing)try{const standingState=model.availability(leg.train,{...leg.q,cls:'standing'});standingAvailable=standingState.eligible&&standingState.available>=+q.pax;}catch{}return inventoryPresentation(state,+q.pax,{standing,standingAvailable});});
   const severity={relaxed:0,normal:1,crowded:2,standing:3,soldout:4},overall=presentations.reduce((worst,current)=>severity[current.tone]>severity[worst.tone]?current:worst,presentations[0]);
   el.querySelector('.inventory-status').textContent=presentations.map((item,i)=>(transfer?`${i+1}구간 `:'')+item.label).join(' · ');
@@ -169,13 +170,14 @@ function openQueryOptions(tab='conditions'){queryOptions({model,query:q,tab,show
 function makeDraft(key,query){return {key,q:{...query},seats:[],discount:'none',discounts:Array(+query.pax).fill('none')};}
 function bookingOptions(index,transfer=false){
  const r=transfer?transferResults[index]:results[index];if(!r)return;
- const legs=transfer?r.legs:[{key:r.key,train:r.train,q:{...q}}];
+ const legs=transfer?r.legs:[{key:r.key,train:r.train,q:{...r.q}}];
+ const actual=transfer?q:r.q;
  if(legs.some(leg=>model.incidentBlocked(leg.train,leg.q)))return notify('사고로 운행이 중지된 열차입니다.');
  let cls=legs[0].q.cls;
  const supports=c=>legs.every(l=>model.data.classCars(model.data.cars(model.data.formation(l.train.grade,l.train.no)),c).length);
  const classes=[...['general','special','premium'].filter(supports),'standing'];let mixedLegs=null;
  const title=transfer?'환승 여정 예매':`${esc(r.train.grade)} ${esc(r.train.no)}`;
- showDialog(title,`<div class="booking-info-actions"><button id="booking-facilities">차내 시설</button><button id="booking-operations">운행 정보</button></div><div class="booking-option-context">${esc(q.from)} → ${esc(q.to)} · 승객 ${q.pax}명${transfer?` · ${legs.length}개 열차`:''}</div><div id="booking-classes" class="booking-class-options" role="group" aria-label="좌석 등급">${classes.map(c=>`<button data-booking-class="${c}" aria-pressed="${cls===c}">${model.data.classes[c].label}</button>`).join('')}</div><div class="booking-availability" id="booking-availability" role="status"></div><div id="booking-mixed-segments"></div><p class="booking-explanation">좌석을 직접 고르거나, 남은 좌석을 자동 배정받을 수 있습니다.</p><p id="booking-error" role="alert"></p><div class="booking-actions"><button id="choose-seats">좌석 선택</button><button id="quick-book" class="primary">바로 예매</button></div>`);
+ showDialog(title,`<div class="booking-info-actions"><button id="booking-facilities">차내 시설</button><button id="booking-operations">운행 정보</button></div>${!transfer?adjacentNotice(r,q,esc):''}<div class="booking-option-context">${r.adjacent?'실제 승하차 · ':''}${esc(actual.from)} → ${esc(actual.to)} · 승객 ${q.pax}명${transfer?` · ${legs.length}개 열차`:''}</div><div id="booking-classes" class="booking-class-options" role="group" aria-label="좌석 등급">${classes.map(c=>`<button data-booking-class="${c}" aria-pressed="${cls===c}">${model.data.classes[c].label}</button>`).join('')}</div><div class="booking-availability" id="booking-availability" role="status"></div><div id="booking-mixed-segments"></div><p class="booking-explanation">좌석을 직접 고르거나, 남은 좌석을 자동 배정받을 수 있습니다.</p><p id="booking-error" role="alert"></p><div class="booking-actions"><button id="choose-seats">좌석 선택</button><button id="quick-book" class="primary">바로 예매</button></div>`);
  dialog.classList.add('booking-dialog');
  $('#booking-facilities').onclick=()=>{dialog.close();setTimeout(()=>details(legs[0].train,legs[0].q),0);};
  $('#booking-operations').onclick=()=>{dialog.close();setTimeout(()=>openOperationSheet(legs[0].train,legs[0].q),0);};
@@ -202,7 +204,7 @@ function bookingOptions(index,transfer=false){
 }
 function startBooking(index,transfer=false,{cls=q.cls,quick=false,customLegs=null}={}) {
  const r=transfer?transferResults[index]:results[index];if(!r)return;
- const legs=customLegs|| (transfer?r.legs:[{key:r.key,q:{...q}}]).map(l=>({...l,q:{...l.q,cls}}));
+ const legs=customLegs|| (transfer?r.legs:[{key:r.key,q:r.q}]).map(l=>({...l,q:{...l.q,cls}}));
  if(!navigator.onLine)throw Error('인터넷 연결 후 예매할 수 있습니다.');
  for(const l of legs){
   const train=model.byKey.get(l.key),state=model.availability(train,l.q);
@@ -485,16 +487,16 @@ main.addEventListener('click',async e=>{
   try {
     if(action==='incident-notice'){const notice=incidentNotice(model);if(notice){openIncidentId=notice.incident.id;showDialog('사고 시뮬레이션 운행 조정',incidentDetails(model,notice,esc));}}
     if(action==='nav'){if(value==='search')homeTab='booking';go(value);}
-    if(action==='detail')details(results[index].train,q);
+    if(action==='detail')details(results[index].train,results[index].q);
     if(action==='draft-detail')details(model.byKey.get(draft.key),draft.q);
     if(action==='book')bookingOptions(+index);
     if(action==='book-transfer')bookingOptions(+index,true);
-    if(action==='mixed'){const r=results[index],legs=model.mixed(r.train,q);if(!legs.length){notify('좌석·입석을 나눠 이용할 수 있는 대안이 없습니다.');return;}showDialog('같은 열차 구간별 좌석 이용',`<p><b>${esc(r.train.grade)} ${esc(r.train.no)} 열차를 계속 이용합니다.</b> 열차를 갈아타지 않고 구간에 따라 좌석과 입석만 바뀝니다.</p>${legs.map(l=>`<p>${esc(l.q.from)} → ${esc(l.q.to)} · ${model.data.classes[l.q.cls].label}</p>`).join('')}<button class="primary" id="accept-mixed">좌석 이용 구간 선택 시작</button>`);$('#accept-mixed').onclick=()=>{dialog.close();journeyDrafts=legs.map(l=>makeDraft(l.key,l.q));journeyIndex=0;draft=journeyDrafts[0];bookingType='mixed';roundTrip=false;selectingReturn=false;selectedCar=0;go('seats');};}
+    if(action==='mixed'){const r=results[index],legs=model.mixed(r.train,r.q);if(!legs.length){notify('좌석·입석을 나눠 이용할 수 있는 대안이 없습니다.');return;}showDialog('같은 열차 구간별 좌석 이용',`<p><b>${esc(r.train.grade)} ${esc(r.train.no)} 열차를 계속 이용합니다.</b> 열차를 갈아타지 않고 구간에 따라 좌석과 입석만 바뀝니다.</p>${legs.map(l=>`<p>${esc(l.q.from)} → ${esc(l.q.to)} · ${model.data.classes[l.q.cls].label}</p>`).join('')}<button class="primary" id="accept-mixed">좌석 이용 구간 선택 시작</button>`);$('#accept-mixed').onclick=()=>{dialog.close();journeyDrafts=legs.map(l=>makeDraft(l.key,l.q));journeyIndex=0;draft=journeyDrafts[0];bookingType='mixed';roundTrip=false;selectingReturn=false;selectedCar=0;go('seats');};}
     if(action==='transfer-route'){selectedTransfer=+index;go('route-details');}
     if(action==='transfer-operation'){const leg=transferResults[index].legs[+b.dataset.leg];openOperationSheet(leg.train,leg.q);}
     if(action==='transfer-detail'){const leg=transferResults[index].legs[+b.dataset.leg];details(leg.train,leg.q);}
     if(action==='next-leg')nextJourneySeat();
-    if(action==='watch'){await model.watch(results[index].key,q);notify('대기 기록을 저장했습니다. 마이에서 확인하세요.');}
+    if(action==='watch'){await model.watch(results[index].key,results[index].q);notify('대기 기록을 저장했습니다. 마이에서 확인하세요.');}
     if(action==='more'){visibleCount+=12;resultPage();}
     if(action==='car'){selectedCar=+index;seatsPage();}
     if(action==='seat'){const i=draft.seats.indexOf(value);if(i>=0)draft.seats.splice(i,1);else if(draft.seats.length<+draft.q.pax)draft.seats.push(value);else notify(`${draft.q.pax}명에 맞게 좌석을 선택하세요.`);updateSelected();}

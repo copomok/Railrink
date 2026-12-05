@@ -25,6 +25,16 @@ with tempfile.TemporaryDirectory(prefix='raillink-ticketing-') as directory:
    first_departure=lambda: int(page.locator('.train-card').first.get_attribute('data-result-departure'))
    kst=datetime.timezone(datetime.timedelta(hours=9))
    assert datetime.datetime.fromtimestamp(first_departure()/1000,kst).hour<12
+   page.locator('[data-query-open=conditions]').first.click()
+   page.locator('#query-options-form [name=includeAdjacent]').check()
+   page.locator('#query-options-form [type=submit]').click()
+   adjacent=page.locator('.train-card').filter(has_text='서울역 미정차').first
+   adjacent.scroll_into_view_if_needed()
+   adjacent.locator('[data-action=book]').click()
+   assert '인접역 출발역' in page.locator('dialog .adjacent-booking-note').inner_text()
+   assert '실제 승하차' in page.locator('.booking-option-context').inner_text()
+   assert '서울 → 부산' not in page.locator('.booking-option-context').inner_text()
+   page.locator('#close-dialog').click()
    page.locator('[data-result-date="2026-10-29"]').click()
    assert datetime.datetime.fromtimestamp(first_departure()/1000,kst).hour>=12
    page.locator('[data-query-open=conditions]').first.click()

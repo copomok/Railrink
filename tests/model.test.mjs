@@ -66,6 +66,26 @@ test('shared incident notice, exact closure and station schedule follow the Kore
  assert.equal(row(new Date('2026-12-06T04:00:00+09:00'),'1245').cancelled,false);
  assert.match(incidentDetails(model,notice,String),/1252호 · 전 구간 운휴[\s\S]*차량 운용 연결/);
 });
+test('adjacent search uses source station order, preserves the other endpoint and avoids duplicate train numbers',()=>{
+ const query={...q,from:'서울',to:'강릉'};
+ const nearby=Array.from(model.data.nearbyTrainStations('서울'),station=>station.n);
+ assert.deepEqual(nearby,['한강로','남금호','마포','청량리']);
+ const direct=model.search(query),expanded=model.search(query,{includeAdjacent:true});
+ const adjacent=expanded.filter(row=>row.adjacent);
+ assert.ok(adjacent.length>0);
+ assert.ok(direct.every(row=>expanded.some(other=>other.key===row.key&&!other.adjacent)));
+ assert.equal(new Set(expanded.map(row=>String(row.train.no))).size,expanded.length);
+ for(const row of adjacent){
+  assert.equal(row.q.to,query.to);
+  assert.ok(nearby.includes(row.q.from));
+  assert.ok(!row.train.stops.some(stop=>stop.s===query.from&&!model.data.isPass(row.train,query.from)));
+  assert.equal(row.fare,model.quoteFare(row.train,row.q.from,row.q.to,row.q.cls));
+ }
+ const reverse=model.search({...query,from:'강릉',to:'서울'},{includeAdjacent:true}).find(row=>row.adjacent);
+ assert.equal(reverse.q.from,'강릉');
+ assert.equal(reverse.adjacent,'서울');
+ assert.ok(nearby.includes(reverse.q.to));
+});
 test('both apps consume the original files and one shared railway domain',()=>{
   assert.ok(context.RailData.trains.length>1800);
   assert.deepEqual(model.stationRecords.find(station=>station.name==='서울').coordinate,context.RailData.coordinate('서울'));

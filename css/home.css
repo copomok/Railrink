@@ -119,3 +119,5 @@ body:is([data-screen=home],[data-screen=search]) .layout { padding:0 20px 95px; 
 .home-map-entry:focus-visible{outline:3px solid #176cf4;outline-offset:3px}
 [data-theme=dark] .home-map-icon{background:#243c5e;color:#b2d1ff}
 @media(min-width:1024px){.home-map-entry{grid-column:1/-1;margin:0}}
+
+.home-booking .home-adjacent-choice{display:flex;align-items:center;gap:8px;font-size:13px;padding:4px 0;margin:7px 0}.home-booking .home-adjacent-choice input{width:17px;height:17px;min-height:0;margin:0;accent-color:var(--home-primary,#176cf4)}
