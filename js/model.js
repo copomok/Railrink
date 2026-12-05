@@ -68,19 +68,21 @@ export function createModel(data, storage, now = () => new Date()) {
     check(['general','special','premium','standing'].includes(q.cls), '지원되는 좌석 등급을 선택하세요.');
   }
   function departure(seg,date) {return new Date(`${date}T${seg.dep.padStart(5,'0')}:00+09:00`);}
-  function search(q) {
+  function search(q,{includeCancelled=false}={}) {
     validateQuery(q);
     const currentTime=+now();
     return trains.flatMap(t=> {
       if(!matchesFamily(t.grade,q.family))return [];
       if(q.grade&&q.grade!=='all'&&q.grade!==t.grade)return [];
       if(!supportsClass(t,q.cls))return [];
-      const seg=segment(t,q.from,q.to);if(!seg||incidentBlocked(t,q))return [];
+      const seg=segment(t,q.from,q.to);if(!seg)return [];
+      const cancelled=incidentBlocked(t,q,new Date(currentTime));
+      if(cancelled&&!includeCancelled)return [];
       const departureTime=+departure(seg,q.date),departed=departureTime<=currentTime;
-      if(departed&&q.hideDeparted!==false)return [];
+      if(departed&&!cancelled&&q.hideDeparted!==false)return [];
       const depMinute=minuteOf(seg.dep),after=minuteOf(q.after),before=minuteOf(q.before);
       if(after!==null&&before!==null?(after<=before?(depMinute<after||depMinute>before):(depMinute<after&&depMinute>before)):after!==null?depMinute<after:before!==null&&depMinute>before)return [];
-      return [{key:key(t),train:t,seg,departed,departure:departureTime,arrival:departureTime+seg.duration*60000,fare:quoteFare(t,q.from,q.to,q.cls),duration:seg.duration}];
+      return [{key:key(t),train:t,seg,departed,cancelled,departure:departureTime,arrival:departureTime+seg.duration*60000,fare:quoteFare(t,q.from,q.to,q.cls),duration:seg.duration}];
     }).sort((a,b)=>q.sort==='fare'?a.fare-b.fare:q.sort==='duration'?a.duration-b.duration:q.sort==='arrival'?a.arrival-b.arrival:q.sort==='departure-desc'?b.departure-a.departure:a.departure-b.departure);
   }
   function serviceDate(t,q) {

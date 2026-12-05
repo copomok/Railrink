@@ -11,6 +11,7 @@ export function inventoryLabel(state,count=1){
  return inventoryPresentation(state,count).label;
 }
 export function inventoryPresentation(state,count=1,{standing=false,standingAvailable=false}={}){
+ if(state?.reason==='incident_cancelled')return {label:'사고로 운행 중지',tone:'soldout',soldOut:true};
  if(!state?.eligible)return {label:'판매 전',tone:'soldout',soldOut:true};
  if(state.available<count){
   if(standingAvailable)return {label:'입석',tone:'standing',soldOut:false};

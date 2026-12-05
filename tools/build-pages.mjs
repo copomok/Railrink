@@ -45,7 +45,8 @@ try {
   window.RailSourceURLs=Object.freeze(urls.map(url=>url.href));
   let received=0;progress('공통 철도 데이터를 내려받는 중입니다…');
   const payloads=await Promise.all(urls.map(async url=>{
-    const source=await fetch(url,{cache:'force-cache'});if(!source.ok)throw new Error('공통 데이터를 불러오지 못했습니다.');
+    const cache=url.pathname.endsWith('/nimbi_incident_plan.js')?'no-cache':'force-cache';
+    const source=await fetch(url,{cache});if(!source.ok)throw new Error('공통 데이터를 불러오지 못했습니다.');
     const text=await source.text();received++;progress('공통 철도 데이터 '+received+'/'+urls.length);return {url,text};
   }));
   progress('열차 정보를 준비하는 중입니다…');

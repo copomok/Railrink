@@ -43,7 +43,10 @@ export function incidentClosure(model,now=new Date()){
    return station.name===from&&next===to||station.name===to&&next===from;
   });
   const geometry=route.segments?.[index];
-  if(geometry?.length>1)return {geometry,label:`사고 시뮬레이션: ${section} 운행 중단`};
+  if(geometry?.length>1){
+   const endpoints=route.stations.slice(index,index+2).map(({lat,lon})=>({lat,lon}));
+   return {endpoints,label:`사고 시뮬레이션: ${section} 운행 중단`};
+  }
  }
  return null;
 }

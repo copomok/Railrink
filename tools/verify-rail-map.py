@@ -98,11 +98,12 @@ with tempfile.TemporaryDirectory(prefix='rail-map-') as directory:
    incident.wait_for_selector('.rail-source-track')
    assert incident.locator('.rail-incident-banner').count()==0
    incident.clock.fast_forward(35000)
-   incident.wait_for_selector('.rail-incident-banner[data-incident-phase=restricted]')
-   assert incident.locator('.rail-incident-closure').get_attribute('points').count(' ')>=13
-   incident.locator('[data-action=incident-notice]').click()
-   assert '1252호' in incident.locator('.rail-incident-details').inner_text()
-   incident.locator('#close-dialog').click()
+   closure=incident.locator('line.rail-incident-closure')
+   closure.wait_for()
+   assert closure.count()==1
+   assert closure.evaluate('line=>getComputedStyle(line).strokeDasharray')=='none'
+   assert incident.locator('.rail-incident-banner').count()==0
+   assert closure.evaluate("line=>line.nextElementSibling?.classList.contains('rail-station')")
    incident.locator('[data-map-search-toggle]').click()
    incident.locator('#rail-map-search input').fill('1245')
    incident.locator('#rail-map-search [type=submit]').click()
@@ -110,9 +111,23 @@ with tempfile.TemporaryDirectory(prefix='rail-map-') as directory:
    assert incident.locator('.rail-train-marker.selected').count()==0
    incident.clock.set_system_time(datetime.datetime(2026,12,5,9,30,tzinfo=datetime.timezone.utc))
    incident.clock.fast_forward(35000)
-   incident.wait_for_selector('.rail-incident-banner[data-incident-phase=recovered]')
-   assert incident.locator('.rail-incident-closure').count()==0
+   closure.wait_for(state='detached')
+   assert incident.locator('.rail-incident-banner').count()==0
    assert '운휴' in incident.locator('.rail-sheet-primary').inner_text()
+   booking=context.new_page();booking.on('pageerror',lambda error:errors.append(str(error)))
+   booking.clock.install(time=datetime.datetime(2026,12,5,1,31,tzinfo=datetime.timezone.utc))
+   booking.goto('http://127.0.0.1:4196/Railrink/')
+   booking.wait_for_selector('#open-date')
+   for field,station in [('from','문의'),('to','상주')]:
+    booking.locator('[data-station='+field+']').click()
+    booking.locator('#station-query').fill(station)
+    booking.locator('[data-st="'+station+'"]').click()
+   booking.locator('#search-form [type=submit]').click()
+   cancelled=booking.locator('.train-card').filter(has=booking.get_by_role('button',name='ITX-마음 1245 운행 중지'))
+   assert cancelled.is_visible()
+   assert '사고로 운행 중지' in cancelled.inner_text()
+   assert cancelled.locator('[data-action=book]').is_disabled()
+   assert booking.locator('.rail-incident-banner').is_visible()
    assert not errors,errors
    print('PASS: representative trains, restored shared paths including Haengsin–Jugyo, no synthetic links, persistent full-screen map/settings, touch pinch, cursor zoom, marker selection without reframing, dismissible list and desktop layout, zero browser errors.')
    browser.close()

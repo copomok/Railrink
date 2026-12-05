@@ -19,7 +19,7 @@ const q={from:'서울',to:'부산',date:addDays(kstDate(),1),pax:1,cls:'general'
 const reset=()=>{memory.clear();context.RailData.invalidate();};
 const candidate=(query=q)=>model.search(query).find(r=>!r.departed&&model.availability(r.train,query).available>=+query.pax);
 function draftFor(r,query=q) {return {key:r.key,q:{...query},seats:model.seats(r.train,query).flatMap(c=>c.seats).filter(s=>!s.blocked).slice(0,+query.pax).map(s=>s.id),names:Array(+query.pax).fill('테스트'),discount:'none'};}
-test('독립 예매 앱은 공통 사고 운휴 열차를 검색·재고·예매·대기에서 제외한다',()=>{
+test('예매 화면은 운휴 열차를 조회하되 다른 여정과 예매에서는 제외한다',()=>{
   const at=new Date('2026-12-05T10:31:00+09:00');
   const incidentModel=createModel(context.RailData,storage,()=>at);
   const cancelled=incidentModel.trains.find(train=>String(train.no)==='1245');
@@ -29,6 +29,11 @@ test('독립 예매 앱은 공통 사고 운휴 열차를 검색·재고·예매
   assert.equal(incidentModel.incidentBlocked(cancelled,cancelledQuery),true);
   assert.equal(incidentModel.incidentBlocked(unaffected,unaffectedQuery),false);
   assert.ok(incidentModel.search(cancelledQuery).every(row=>String(row.train.no)!=='1245'));
+  const listing=incidentModel.search(cancelledQuery,{includeCancelled:true}).find(row=>String(row.train.no)==='1245');
+  assert.equal(listing?.cancelled,true);
+  const afterRecovery=createModel(context.RailData,storage,()=>new Date('2026-12-05T18:31:00+09:00'));
+  assert.equal(afterRecovery.search(cancelledQuery,{includeCancelled:true}).find(row=>String(row.train.no)==='1245')?.cancelled,true);
+
   assert.equal(incidentModel.availability(cancelled,cancelledQuery).available,0);
   assert.throws(()=>incidentModel.bookMany([{key:incidentModel.key(cancelled),q:cancelledQuery,seats:[],discount:'none'}]),/운휴하는 열차/);
   assert.throws(()=>incidentModel.watch(incidentModel.key(cancelled),cancelledQuery),/운휴하는 열차/);
@@ -39,10 +44,10 @@ test('shared incident notice, exact closure and station schedule follow the Kore
  const notice=incidentNotice(model,at('10:30'));
  assert.equal(notice.phase,'restricted');
  assert.equal(notice.reopens,'18:30');
- assert.equal(notice.cancelled.length,6);
+ assert.equal(notice.cancelled.length,10);
  const sourceRoute=model.data.mainlineMap.routes.find(route=>route.id==='boeun:0');
  const i=sourceRoute.stations.findIndex(station=>station.name==='회인');
- assert.strictEqual(incidentClosure(model,at('10:30')).geometry,sourceRoute.segments[i]);
+ assert.deepEqual(Array.from(incidentClosure(model,at('10:30')).endpoints),Array.from(sourceRoute.stations.slice(i,i+2),({lat,lon})=>({lat,lon})));
  assert.equal(incidentClosure(model,at('18:30')),null);
  assert.equal(incidentNotice(model,at('18:30')).phase,'recovered');
  const row=(time,no)=>stationTimetable(model,'회인',time).find(item=>String(item.train.no)===no);

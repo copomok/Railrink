@@ -85,7 +85,4 @@ body[data-screen="rail-map"] main{height:100%;overflow:hidden}
 
 [data-theme=dark] .rail-live-header,[data-theme=dark] .rail-train-sheet,[data-theme=dark] .rail-live-search,[data-theme=dark] .rail-live-search input,[data-theme=dark] .rail-live-search button{background:#122235}[data-theme=dark] .rail-live-modes{background:#122235eb}[data-theme=dark] .rail-sheet-actions button,[data-theme=dark] .rail-sheet-stats span{background:#182b41}
 .rail-sheet-estimate{display:block;margin-top:2px;color:#7a8798;font-size:9px;font-weight:500}
-.rail-live-map-wrap #rail-incident-alert:not(:empty){position:absolute;z-index:8;top:62px;left:max(10px,env(safe-area-inset-left));width:min(340px,calc(100% - 68px))}
-.rail-live-map-wrap .rail-incident-banner{margin:0;padding:6px 8px;box-shadow:0 2px 10px #17365124;flex-wrap:wrap;gap:4px}
-.rail-live-map-wrap .rail-incident-banner strong{font-size:13px}
-.rail-incident-closure{fill:none;stroke:#d92837;stroke-width:6;stroke-dasharray:8 5;stroke-linecap:round;filter:drop-shadow(0 0 2px #fff);pointer-events:none}
+.rail-incident-closure{fill:none;stroke:#d92837;stroke-width:6;stroke-linecap:round;filter:drop-shadow(0 0 2px #fff);pointer-events:none}

@@ -114,10 +114,10 @@ function resultPage(){
  if(!navigator.onLine){main.innerHTML='<div class="empty"><h2>오프라인에서는 새 열차를 조회할 수 없습니다</h2><p>저장된 승차권과 QR은 계속 확인할 수 있습니다.</p><a href="#tickets">저장된 승차권 보기</a></div>';return;}
  const tourSystem=tourismGroups(model).find(g=>g.grade===q.tourGrade)?.systems.find(s=>s.id===q.tourSystem);
  const product=tourProductById(q.tourProductId),includeTransfers=Boolean(q.includeTransfer&&!q.transfer);
- results=q.transfer?[]:model.search(q);
+ results=q.transfer?[]:model.search(q,{includeCancelled:true});
  if(tourSystem){const keys=new Set(tourSystem.directions.flatMap(d=>d.trains.map(t=>t.key)));results=results.filter(r=>keys.has(r.key));visibleCount=results.length;}
  transferResults=(q.transfer||includeTransfers)?model.transfers(q):[];
- if(q.showSoldOut===false){const available=leg=>{const state=model.availability(leg.train,leg.q);if(state.eligible&&state.available>=+leg.q.pax)return true;if(leg.q.cls!=='standing'){const standing=model.availability(leg.train,{...leg.q,cls:'standing'});return standing.eligible&&standing.available>=+leg.q.pax;}return false;};results=results.filter(r=>available({train:r.train,q}));transferResults=transferResults.filter(r=>r.legs.every(available));}
+ if(q.showSoldOut===false){const available=leg=>{const state=model.availability(leg.train,leg.q);if(state.eligible&&state.available>=+leg.q.pax)return true;if(leg.q.cls!=='standing'){const standing=model.availability(leg.train,{...leg.q,cls:'standing'});return standing.eligible&&standing.available>=+leg.q.pax;}return false;};results=results.filter(r=>r.cancelled||available({train:r.train,q}));transferResults=transferResults.filter(r=>r.legs.every(available));}
  const count=results.length+transferResults.length,segmentIndex=Number(q.tourSegmentIndex||0);
  const productContext=product?`<section class="tour-result-product"><small>${esc(product.name)}</small><div><b>${tourPlan?.segments?.length>2?`${segmentIndex+1}/${tourPlan.segments.length} 구간`:selectingReturn?'오는 편 선택':'가는 편 선택'}</b><span>추천 시간대 ${esc(q.after||'00:00')}~${esc(q.before||'24:00')}</span></div>${tourPlan?.segments?.length>2?`<div class="tour-progress">${tourPlan.segments.map((segment,index)=>`<i class="${segment.booked?'done':index===segmentIndex?'current':''}"></i>`).join('')}</div>`:''}</section>`:'';
  const directList=`<div id="results-list">${results.slice(0,visibleCount).map((r,i)=>trainResult({r,i,q,model,esc,grade,routeSummary,won,icon})).join('')}</div><div id="more"></div>`;
@@ -142,7 +142,8 @@ function resultPage(){
   el.querySelector('.inventory-status').textContent=presentations.map((item,i)=>(transfer?`${i+1}구간 `:'')+item.label).join(' · ');
   el.dataset.inventoryTone=overall.tone;el.classList.toggle('is-sold-out',presentations.some(item=>item.soldOut));
   const button=el.querySelector('[data-action="book"],[data-action="book-transfer"]'),available=states.every(state=>state.eligible&&state.available>=+q.pax);
-  button.disabled=!transfer&&r.departed;if(!transfer&&r.departed){el.classList.add('is-sold-out');el.querySelector('.inventory-status').textContent='출발 완료';}else if(transfer)button.textContent=available?'예매':'등급 선택';
+  const cancelled=states.some(state=>state.reason==='incident_cancelled');
+  button.disabled=cancelled||!transfer&&r.departed;if(!cancelled&&!transfer&&r.departed){el.classList.add('is-sold-out');el.querySelector('.inventory-status').textContent='출발 완료';}else if(transfer)button.textContent=available?'예매':'등급 선택';
  },el=>{el.querySelector('.inventory-status').textContent='조회 오류 · 다시 조회해 주세요';});
 }
 let selectedTransfer=0;
@@ -151,7 +152,9 @@ function openQueryOptions(tab='conditions'){queryOptions({model,query:q,tab,show
 function makeDraft(key,query){return {key,q:{...query},seats:[],discount:'none',discounts:Array(+query.pax).fill('none')};}
 function bookingOptions(index,transfer=false){
  const r=transfer?transferResults[index]:results[index];if(!r)return;
- const legs=transfer?r.legs:[{key:r.key,train:r.train,q:{...q}}];let cls=legs[0].q.cls;
+ const legs=transfer?r.legs:[{key:r.key,train:r.train,q:{...q}}];
+ if(legs.some(leg=>model.incidentBlocked(leg.train,leg.q)))return notify('사고로 운행이 중지된 열차입니다.');
+ let cls=legs[0].q.cls;
  const supports=c=>legs.every(l=>model.data.classCars(model.data.cars(model.data.formation(l.train.grade,l.train.no)),c).length);
  const classes=[...['general','special','premium'].filter(supports),'standing'];let mixedLegs=null;
  const title=transfer?'환승 여정 예매':`${esc(r.train.grade)} ${esc(r.train.no)}`;
@@ -343,7 +346,6 @@ function railMapPage(){
  const network=buildRailNetwork(model),mapSettings=settingsStore.get().map;
  main.innerHTML=railMapView({network,esc});
  let mode=selectedTrainMap?'selected':'all',sheetLevel='compact',sheetHidden=false,listHidden=false,listExpanded=false,selection=null,route=null,allMarkers=[];
- $('.rail-live-map-wrap').insertAdjacentHTML('afterbegin',incidentSlot);refreshIncidentBanner();
  const markerKey=marker=>model.key(marker.train),refreshMarkers=()=>{allMarkers=activeTrainMarkers(model,new Date(),mapSettings.grades).map(marker=>({...marker,key:markerKey(marker)}));};
  const controller=mountRailMap($('#rail-map-canvas'),{network,center:railMapFocus||undefined,zoom:railMapFocus?9:6,markers:allMarkers,settings:mapSettings,onStation:openStationMap,onTrain:key=>selectTrain(model.byKey.get(key),allMarkers.find(marker=>marker.key===key),false)});
  disposeRailMap=()=>controller.destroy();railMapFocus=null;
@@ -383,7 +385,7 @@ function railMapPage(){
  main.querySelectorAll('[data-map-mode]').forEach(button=>button.onclick=()=>{if(button.dataset.mapMode==='selected'&&!selection)return notify('지도에서 열차를 선택하세요.');mode=button.dataset.mapMode;updateMap();});
  $('#rail-map-search').onsubmit=e=>{e.preventDefault();const value=e.target.elements.query.value.trim(),name=value.replace(/역$/,'');if(!value)return;const station=network.stations.find(record=>record.name===name&&!record.mapOnly);if(station){controller.focus(station.coord,10);e.target.hidden=true;return;}const compact=value.replace(/\s+/g,'').toLowerCase(),train=model.trains.find(item=>String(item.no).toLowerCase()===compact||`${item.grade}${item.no}`.replace(/\s+/g,'').toLowerCase()===compact);if(train){selectedTrainMap=null;selectTrain(train);e.target.hidden=true;return;}notify('일치하는 역 또는 열차를 찾지 못했습니다.');};
  bindSheet();updateMap();if(selectedTrainMap)selectTrain(selectedTrainMap.train,null,true);
- railMapTimer=setTimeout(function refresh(){if(location.hash!=='#rail-map')return;refreshMarkers();refreshIncidentBanner();if(selection){const current=selection.fixedQuery?{query:selection.fixedQuery,snapshot:operationSnapshot(model,selection.train,selection.fixedQuery,new Date())}:trainSnapshotAt(model,selection.train,new Date());if(current)Object.assign(selection,current);}updateMap();bindSheet();railMapTimer=setTimeout(refresh,30000);},0);
+ railMapTimer=setTimeout(function refresh(){if(location.hash!=='#rail-map')return;refreshMarkers();if(selection){const current=selection.fixedQuery?{query:selection.fixedQuery,snapshot:operationSnapshot(model,selection.train,selection.fixedQuery,new Date())}:trainSnapshotAt(model,selection.train,new Date());if(current)Object.assign(selection,current);}updateMap();bindSheet();railMapTimer=setTimeout(refresh,30000);},0);
 }
 function stationInfoPage(){
  const network=buildRailNetwork(model),mapStation=network.stations.find(record=>record.name===selectedStationName)||network.stations.find(record=>record.name===q?.from)||network.stations[0],record=mapStation&&model.stationRecords.find(item=>item.name===mapStation.name);if(!mapStation)throw Error('역 정보를 찾을 수 없습니다.');
