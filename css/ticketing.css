@@ -41,4 +41,6 @@ dialog.query-dialog{position:fixed;inset:auto;top:calc(var(--query-top,0px) + 8p
 #close-dialog,.seat-close,.saved-route>button:last-child,.detail-chevron{display:grid;place-items:center;line-height:1;padding:0}.dialog-head #close-dialog{height:44px}.header-icon{display:grid;place-items:center;line-height:1}
 @media(max-width:380px){.result-option-bar{grid-template-columns:minmax(0,1.1fr) minmax(0,.8fr) minmax(0,.9fr);gap:5px}.result-option-bar button{font-size:11px;padding:8px 7px}.result-route-group{padding:0}.transfer-card,.train-card{min-width:0}.transfer-times b{font-size:23px}}
 
-.adjacent-booking-note{margin:8px 0;padding:8px 10px;border-inline-start:3px solid #b3721b;background:var(--product-soft,#f4f7fc);color:var(--product-text,#263142);font-size:13px}.adjacent-booking-note b{margin-inline-end:4px}
+.adjacent-badge{display:inline-block;margin-inline-start:5px;padding:1px 5px;border:1px solid currentColor;border-radius:5px;color:#0956c1;font-size:11px;font-weight:700;line-height:1.45;vertical-align:middle;white-space:nowrap}
+.train-card .journey-line span.adjacent-station,.booking-option-context .adjacent-station{color:#0956c1;font-weight:750}
+[data-theme=dark] :is(.adjacent-badge,.train-card .journey-line span.adjacent-station,.booking-option-context .adjacent-station){color:#9bc6ff}

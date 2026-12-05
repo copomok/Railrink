@@ -15,6 +15,7 @@ with tempfile.TemporaryDirectory(prefix='raillink-ticketing-') as directory:
    page.screenshot(path=str(out/'01-home.png'),full_page=True)
    for field,station in [('from','서울'),('to','부산')]:
     page.locator('[data-station='+field+']').click();page.locator('#station-query').fill(station);page.locator('[data-st="'+station+'"]').click()
+   assert page.locator('#search-form [name=includeAdjacent]').count()==0
    page.locator('#open-date').click()
    assert page.locator('#date-form [name=after]').input_value()=='12:00'
    page.get_by_role('button',name='내일',exact=True).click()
@@ -28,10 +29,14 @@ with tempfile.TemporaryDirectory(prefix='raillink-ticketing-') as directory:
    page.locator('[data-query-open=conditions]').first.click()
    page.locator('#query-options-form [name=includeAdjacent]').check()
    page.locator('#query-options-form [type=submit]').click()
-   adjacent=page.locator('.train-card').filter(has_text='서울역 미정차').first
+   adjacent=page.locator('.train-card').filter(has=page.locator('.adjacent-badge')).first
+   assert adjacent.locator('.card-top .adjacent-badge').inner_text()=='인접역'
+   assert adjacent.locator('.journey-line .adjacent-station').count()==1
+   assert adjacent.locator('.journey-line .adjacent-station').evaluate('el=>getComputedStyle(el).color')=='rgb(9, 86, 193)'
    adjacent.scroll_into_view_if_needed()
    adjacent.locator('[data-action=book]').click()
-   assert '인접역 출발역' in page.locator('dialog .adjacent-booking-note').inner_text()
+   assert page.locator('.booking-option-context .adjacent-badge').inner_text()=='인접역'
+   assert page.locator('.booking-option-context .adjacent-station').inner_text()==adjacent.locator('.journey-line .adjacent-station').inner_text()
    assert '실제 승하차' in page.locator('.booking-option-context').inner_text()
    assert '서울 → 부산' not in page.locator('.booking-option-context').inner_text()
    page.locator('#close-dialog').click()
