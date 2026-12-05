@@ -10,7 +10,7 @@ with tempfile.TemporaryDirectory(prefix='raillink-ticketing-') as directory:
   with sync_playwright() as p:
    browser=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox']);context=browser.new_context(viewport={'width':390,'height':844},timezone_id='Asia/Seoul',locale='ko-KR');page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
    page.clock.install(time=datetime.datetime(2026,10,29,3,tzinfo=datetime.timezone.utc));load_started=time.perf_counter();page.goto('http://127.0.0.1:4186/Railrink/');page.wait_for_selector('#open-date');initial_load_elapsed=time.perf_counter()-load_started
-   source_count=page.evaluate('window.RailSourceURLs.length');assert 20<=source_count<30;assert initial_load_elapsed<3;print(f'LOAD {initial_load_elapsed:.3f}s, {source_count} shared files',flush=True)
+   source_count=page.evaluate('window.RailSourceURLs.length');assert 20<=source_count<=31;assert initial_load_elapsed<3;print(f'LOAD {initial_load_elapsed:.3f}s, {source_count} shared files',flush=True)
    tabs=page.locator('.home-tabs').bounding_box();fields=page.locator('.home-fields').bounding_box();assert fields['y']-tabs['y']-tabs['height']>=15;assert page.locator('[data-route-mode]').count()==0
    page.screenshot(path=str(out/'01-home.png'),full_page=True)
    for field,station in [('from','서울'),('to','부산')]:

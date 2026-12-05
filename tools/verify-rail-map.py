@@ -128,6 +128,11 @@ with tempfile.TemporaryDirectory(prefix='rail-map-') as directory:
    assert '사고로 운행 중지' in cancelled.inner_text()
    assert cancelled.locator('[data-action=book]').is_disabled()
    assert booking.locator('.rail-incident-banner').is_visible()
+   departure=int(cancelled.get_attribute('data-result-departure'))
+   booking.clock.set_system_time(datetime.datetime.fromtimestamp(departure/1000,tz=datetime.timezone.utc))
+   booking.clock.fast_forward(61000)
+   cancelled.wait_for(state='detached')
+   assert booking.url.endswith('#results')
    assert not errors,errors
    print('PASS: representative trains, restored shared paths including Haengsin–Jugyo, no synthetic links, persistent full-screen map/settings, touch pinch, cursor zoom, marker selection without reframing, dismissible list and desktop layout, zero browser errors.')
    browser.close()

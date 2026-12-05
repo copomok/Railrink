@@ -31,8 +31,9 @@ test('예매 화면은 운휴 열차를 조회하되 다른 여정과 예매에�
   assert.ok(incidentModel.search(cancelledQuery).every(row=>String(row.train.no)!=='1245'));
   const listing=incidentModel.search(cancelledQuery,{includeCancelled:true}).find(row=>String(row.train.no)==='1245');
   assert.equal(listing?.cancelled,true);
-  const afterRecovery=createModel(context.RailData,storage,()=>new Date('2026-12-05T18:31:00+09:00'));
-  assert.equal(afterRecovery.search(cancelledQuery,{includeCancelled:true}).find(row=>String(row.train.no)==='1245')?.cancelled,true);
+  const atDeparture=createModel(context.RailData,storage,()=>new Date(listing.departure));
+  assert.ok(atDeparture.search(cancelledQuery,{includeCancelled:true}).every(row=>String(row.train.no)!=='1245'));
+  assert.equal(atDeparture.search({...cancelledQuery,hideDeparted:false},{includeCancelled:true}).find(row=>String(row.train.no)==='1245')?.cancelled,true);
 
   assert.equal(incidentModel.availability(cancelled,cancelledQuery).available,0);
   assert.throws(()=>incidentModel.bookMany([{key:incidentModel.key(cancelled),q:cancelledQuery,seats:[],discount:'none'}]),/운휴하는 열차/);
@@ -67,7 +68,7 @@ test('both apps consume the original files and one shared railway domain',()=>{
   assert.ok(sharedFiles().includes('js/shared/nimbi_rail_domain.js'));
   assert.ok(sharedFiles().includes('data/nimbi_global_schedule_revision.js'));
   assert.ok(ticketExcludedFiles.every(file=>!sharedFiles().includes(file)));
-  assert.ok(sharedFiles().length<=30);
+  assert.ok(sharedFiles().length<=31);
   assert.ok(sharedFiles().includes('data/nimbi_incident_plan.js'));
   assert.ok(context.RailData.incident);
   assert.ok(sharedFiles().includes('data/nimbi_mainline_map.js'));

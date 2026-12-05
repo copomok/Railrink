@@ -542,16 +542,15 @@ function refreshHomeJourney(){
   refreshTicketBoardingPlace();
   if(location.hash==='#results'){
    let removed=0;
-   for(const el of main.querySelectorAll('[data-inventory],[data-transfer-inventory]')){
-    const r=el.dataset.transferInventory!==undefined?transferResults[+el.dataset.transferInventory]:results[+el.dataset.inventory];
-    const dep=r?.legs?r.legs[0].dep:r?+model.departure(r.seg,q.date):Infinity;
-    if(q.hideDeparted!==false&&dep<=Date.now()){el.remove();removed++;}
+   const now=Date.now();
+   for(const el of main.querySelectorAll('[data-result-departure]')){
+    if(q.hideDeparted!==false&&Number(el.dataset.resultDeparture)<=now){el.remove();removed++;}
    }
    if(removed){
-    const directCount=q.transfer?0:results.filter(r=>+model.departure(r.seg,q.date)>Date.now()).length,transferCount=(q.transfer||q.includeTransfer)?transferResults.filter(r=>r.legs[0].dep>Date.now()).length:0,count=directCount+transferCount;
+    const directCount=q.transfer?0:results.filter(r=>r.departure>now).length,transferCount=(q.transfer||q.includeTransfer)?transferResults.filter(r=>r.departure>now).length:0,count=directCount+transferCount;
     const counter=main.querySelector('[data-result-count]');if(counter)counter.textContent=`${q.includeTransfer?'조회 결과':q.transfer?'환승 경로':'열차'} ${count}건`;
-    notify('출발한 열차를 조회 결과에서 제외했습니다.');
-    if(!count){const list=main.querySelector(q.transfer?'#transfer-results':'#results-list');if(list)list.innerHTML='<p class="empty">표시된 열차가 모두 출발했습니다. 다음 날짜나 다른 열차를 조회하세요.</p>';}
+    notify('예정 출발 시각이 지난 열차를 조회 결과에서 제외했습니다.');
+    if(!count){const list=main.querySelector(q.transfer?'#transfer-results':'#results-list');if(list)list.innerHTML='<p class="empty">표시된 열차의 예정 출발 시각이 모두 지났습니다. 다음 날짜나 다른 열차를 조회하세요.</p>';}
    }
   }
   if(['home','search',''].includes(location.hash.slice(1))&&!dialog.open){

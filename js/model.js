@@ -79,7 +79,7 @@ export function createModel(data, storage, now = () => new Date()) {
       const cancelled=incidentBlocked(t,q,new Date(currentTime));
       if(cancelled&&!includeCancelled)return [];
       const departureTime=+departure(seg,q.date),departed=departureTime<=currentTime;
-      if(departed&&!cancelled&&q.hideDeparted!==false)return [];
+      if(departed&&q.hideDeparted!==false)return [];
       const depMinute=minuteOf(seg.dep),after=minuteOf(q.after),before=minuteOf(q.before);
       if(after!==null&&before!==null?(after<=before?(depMinute<after||depMinute>before):(depMinute<after&&depMinute>before)):after!==null?depMinute<after:before!==null&&depMinute>before)return [];
       return [{key:key(t),train:t,seg,departed,cancelled,departure:departureTime,arrival:departureTime+seg.duration*60000,fare:quoteFare(t,q.from,q.to,q.cls),duration:seg.duration}];
