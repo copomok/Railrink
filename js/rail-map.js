@@ -136,12 +136,12 @@ export function stationServices(model,name){
  return {lines:[...lines].sort((a,b)=>a.localeCompare(b,'ko')),trains};
 }
 
-export function stationTimetable(model,name){
- const normalized=cleanName(name),rows=[];
+export function stationTimetable(model,name,now=new Date()){
+ const normalized=cleanName(name),rows=[],serviceDate=railServiceDate(now);
  for(const train of model.trains){
   const stops=model.data.stops(train),index=stops.findIndex(stop=>cleanName(stop.s)===normalized);
   if(index<0)continue;const stop=stops[index],origin=stops[0]?.s||'',destination=stops.at(-1)?.s||train.dest||'';
-  rows.push({train,stop,origin,destination,line:train.line||'노선 미분류',departure:stop.dep||'',arrival:stop.arr||''});
+  rows.push({train,stop,origin,destination,serviceDate,cancelled:Boolean(model.data.incident?.isCancelled(train,serviceDate,now)),line:train.line||'노선 미분류',departure:stop.dep||'',arrival:stop.arr||''});
  }
  const minutes=value=>{const match=String(value||'').match(/^(\d{1,2}):(\d{2})$/);return match?+match[1]*60+ +match[2]:9999;};
  return rows.sort((a,b)=>minutes(a.departure||a.arrival)-minutes(b.departure||b.arrival)||String(a.train.no).localeCompare(String(b.train.no),'ko'));
@@ -252,6 +252,10 @@ export function mountRailMap(host,options){
   for(const path of state.paths){const points=path.points.map(point=>screen(point.coord,center,width,height));if(points.length<2)continue;const color=escapeHtml(path.color||'#176cf4');parts.push(`<polyline class="rail-selected-path" points="${points.map(p=>`${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}" style="--train-color:${color}"></polyline>`);const stops=path.points.map((point,index)=>({point,screen:points[index]})).filter(item=>item.point.stop),labelEvery=Math.max(1,Math.ceil(stops.length/8));stops.forEach((item,index)=>{const show=index===0||index===stops.length-1||index%labelEvery===0;if(!visible(item.screen))return;if(show)labelCells.add(labelCell(item.screen));parts.push(`<g class="rail-route-stop" style="--train-color:${color}"><circle cx="${item.screen.x.toFixed(1)}" cy="${item.screen.y.toFixed(1)}" r="${show?5:3}"></circle>${show?`<text x="${(item.screen.x+8).toFixed(1)}" y="${(item.screen.y-7).toFixed(1)}">${escapeHtml(item.point.name)}</text>`:''}</g>`);});}
   const stationThreshold=state.zoom<=6?100:state.zoom<8?120:state.zoom<9?60:state.zoom<10?20:state.zoom<11?5:0;
   for(const station of state.network.stations){if(station.mapOnly)continue;const p=screen(station.coord,center,width,height);if(!visible(p)||(!station.stopping&&state.zoom<9))continue;const major=station.stopping&&(stationThreshold===0||station.services>=stationThreshold);if(!major&&state.zoom<9)continue;const cell=labelCell(p),showName=state.settings.stationNames&&(major||state.zoom>=11)&&!labelCells.has(cell);if(showName)labelCells.add(cell);parts.push(`<g class="rail-station${major?' major':''}" data-map-station="${escapeHtml(station.name)}" tabindex="0" role="button" aria-label="${escapeHtml(station.name)}역 정보"><circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${major?5:3}"></circle>${showName?`<text x="${(p.x+8).toFixed(1)}" y="${(p.y-7).toFixed(1)}">${escapeHtml(station.name)}</text>`:''}<title>${escapeHtml(station.name)}역</title></g>`);}
+  if(state.closure){
+   const points=state.closure.geometry.map(([lon,lat])=>screen({lon,lat},center,width,height));
+   parts.push(`<polyline class="rail-incident-closure" points="${points.map(point=>`${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' ')}" aria-label="${escapeHtml(state.closure.label)}"><title>${escapeHtml(state.closure.label)}</title></polyline>`);
+  }
   for(const marker of [...state.markers.filter(item=>!item.selected),...state.markers.filter(item=>item.selected)]){
    const p=screen(marker.coord,center,width,height);if(!visible(p))continue;
    const heading=marker.coord.heading,indicator=Number.isFinite(heading)

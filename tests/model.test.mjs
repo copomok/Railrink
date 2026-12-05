@@ -1,3 +1,4 @@
+import {incidentClosure,incidentDetails,incidentNotice} from '../js/incident.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -5,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {runtimeSource,sharedFiles,sourceRoot,tokenSource,ticketExcludedFiles} from '../tools/source.mjs';
 import {createModel,kstDate,addDays,STORE_KEY} from '../js/model.js';
-import {buildRailNetwork,snapshotTrackCoordinate,trainTrackRoute} from '../js/rail-map.js';
+import {buildRailNetwork,snapshotTrackCoordinate,stationTimetable,trainTrackRoute} from '../js/rail-map.js';
 const memory=new Map();
 const storage={getItem:k=>memory.get(k)||null,setItem:(k,v)=>memory.set(k,v)};
 const context={console,localStorage:storage,setTimeout:()=>0,clearTimeout(){},setInterval:()=>0,clearInterval(){}};
@@ -31,6 +32,29 @@ test('독립 예매 앱은 공통 사고 운휴 열차를 검색·재고·예매
   assert.equal(incidentModel.availability(cancelled,cancelledQuery).available,0);
   assert.throws(()=>incidentModel.bookMany([{key:incidentModel.key(cancelled),q:cancelledQuery,seats:[],discount:'none'}]),/운휴하는 열차/);
   assert.throws(()=>incidentModel.watch(incidentModel.key(cancelled),cancelledQuery),/운휴하는 열차/);
+});
+test('shared incident notice, exact closure and station schedule follow the Korean service clock',()=>{
+ const at=time=>new Date(`2026-12-05T${time}:00+09:00`);
+ assert.equal(incidentNotice(model,at('10:29')),null);
+ const notice=incidentNotice(model,at('10:30'));
+ assert.equal(notice.phase,'restricted');
+ assert.equal(notice.reopens,'18:30');
+ assert.equal(notice.cancelled.length,6);
+ const sourceRoute=model.data.mainlineMap.routes.find(route=>route.id==='boeun:0');
+ const i=sourceRoute.stations.findIndex(station=>station.name==='회인');
+ assert.strictEqual(incidentClosure(model,at('10:30')).geometry,sourceRoute.segments[i]);
+ assert.equal(incidentClosure(model,at('18:30')),null);
+ assert.equal(incidentNotice(model,at('18:30')).phase,'recovered');
+ const row=(time,no)=>stationTimetable(model,'회인',time).find(item=>String(item.train.no)===no);
+ assert.equal(row(at('10:29'),'1245').cancelled,false);
+ for(const phaseTime of ['10:30','18:30']){
+  assert.equal(row(at(phaseTime),'1245').cancelled,true);
+  assert.equal(row(at(phaseTime),'1252').cancelled,true);
+  assert.equal(row(at(phaseTime),'1250').cancelled,false);
+ }
+ assert.equal(row(new Date('2026-12-06T03:59:00+09:00'),'1245').cancelled,true);
+ assert.equal(row(new Date('2026-12-06T04:00:00+09:00'),'1245').cancelled,false);
+ assert.match(incidentDetails(model,notice,String),/1252호 · 전 구간 운휴[\s\S]*차량 운용 연결/);
 });
 test('both apps consume the original files and one shared railway domain',()=>{
   assert.ok(context.RailData.trains.length>1800);

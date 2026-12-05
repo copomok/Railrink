@@ -1,3 +1,4 @@
+import {incidentBanner,incidentClosure,incidentDetails,incidentNotice} from './incident.js';
 import {createBoardingController} from './boarding-controller.js';
 import {createBoardingAlerts} from './boarding-notifications.js';
 import {activeLegIndex} from './boarding.js';
@@ -83,8 +84,17 @@ function stationPicker(which){
 function passengerPicker(){
  showDialog('인원 및 좌석 등급',`<form id="pax-form"><h3>승객 인원</h3><label>최대 6명<select name="pax">${Array.from({length:6},(_,i)=>`<option value="${i+1}" ${+q.pax===i+1?'selected':''}>${i+1}명</option>`).join('')}</select></label><h3>좌석 등급</h3><div class="class-options">${Object.entries(model.data.classes).filter(([k])=>true).map(([k,v])=>`<label class="class-option"><span>${v.label}</span><input type="radio" name="cls" value="${k}" ${q.cls===k?'checked':''}></label>`).join('')}</div><button class="primary" type="submit">적용</button></form>`);$('#pax-form').onsubmit=e=>{e.preventDefault();q.pax=+e.target.elements.pax.value;q.cls=e.target.elements.cls.value;dialog.close();searchPage();$('#open-passengers').focus({preventScroll:true});};
 }
+function refreshIncidentBanner(date){
+ const host=$('#rail-incident-alert'),notice=incidentNotice(model);
+ if(!host)return;
+ const visible=notice&&(date?date===notice.incident.date:notice.phase!=='closed');
+ const markup=visible?incidentBanner(notice,esc):'';
+ if(host.innerHTML!==markup)host.innerHTML=markup;
+}
+const incidentSlot='<div id="rail-incident-alert" aria-live="polite"></div>';
 function searchPage(){
  main.innerHTML=homeView({greeting:homeGreetings.get(),q,model,tab:homeTab,queryForm,searchOptions,esc,icon,grade,dateLabel,notice,recent:recent(),boardingNext:boarding?.service.upcoming()[0],journeys:upcomingJourneys(model.read().tickets),tourFilter});
+ main.insertAdjacentHTML('afterbegin',incidentSlot);refreshIncidentBanner();
  const selectTab=(tab,focus=false)=>{homeTab=tab;searchPage();if(focus)$(`#tab-${tab}`).focus();};
  main.querySelectorAll('[data-home-tab]').forEach(b=>{b.onclick=()=>selectTab(b.dataset.homeTab,true);b.onkeydown=e=>{const tabs=['booking','pass','tour'];let index=tabs.indexOf(homeTab);if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();index=e.key==='Home'?0:e.key==='End'?2:(index+(e.key==='ArrowRight'?1:2))%3;selectTab(tabs[index],true);}};});
  main.querySelectorAll('[data-shortcut]').forEach(b=>b.onclick=()=>{const target=b.dataset.shortcut;if(target==='tickets')go('tickets');else if(target==='guide')showDialog('이용 안내','<p>출도착역과 날짜를 선택해 열차를 조회하고 좌석을 선택하거나 바로 예매를 이용하세요. 예약은 이 브라우저에 저장됩니다.</p><a href="/NIMBYRAILTABLE/">NIMBY Rail 철도 정보 ↗</a>');else{selectTab(target);$('#home-tab-panel').scrollIntoView({block:'nearest',behavior:'smooth'});}});
@@ -115,6 +125,7 @@ function resultPage(){
  const directGroup=results.length&&includeTransfers?`<section class="result-route-group direct-group" aria-labelledby="direct-results-title"><header><div><h3 id="direct-results-title">직통 열차</h3><p>환승 없이 도착하는 열차</p></div><b>${results.length}건</b></header>${directList}</section>`:directList;
  const transferGroup=transferResults.length&&includeTransfers?`<section class="result-route-group transfer-group" aria-labelledby="transfer-results-title"><header><div><h3 id="transfer-results-title">환승 경로</h3><p>중간역에서 한 번 갈아타는 경로</p></div><b>${transferResults.length}건</b></header>${transferList}</section>`:transferList;
  main.innerHTML=`${selectingReturn?'<div class="info-box"><b>오는 열차를 선택하세요</b><button id="restart-journey">가는 편부터 다시 선택</button></div>':''}${productContext}${tourSystem?tourDirectionView({system:tourSystem,q,esc}):''}${resultHeader({q,count,esc,dateLabel})}${q.directFirst===false?transferGroup+directGroup:directGroup+transferGroup}${!count?`<div class="empty"><h3>조회 가능한 열차가 없습니다</h3><p>추천 시간대나 직통·환승 조건을 변경해 보세요.</p></div>`:''}<p class="fare-note">요금은 1인 기준입니다.</p>`;
+ main.insertAdjacentHTML('afterbegin',incidentSlot);refreshIncidentBanner(q.date);
  if($('#restart-journey'))$('#restart-journey').onclick=()=>{journeyDrafts=[];selectingReturn=false;q={...bookingQuery};go('search');};
  main.querySelectorAll('[data-tour-direction]').forEach(b=>b.onclick=()=>{const direction=tourSystem.directions.find(d=>d.id===b.dataset.tourDirection),t=direction.trains[0];q={...q,from:t.from,to:t.to,after:''};resultPage();});
  main.querySelectorAll('[data-query-open]').forEach(b=>b.onclick=()=>openQueryOptions(b.dataset.queryOpen));
@@ -332,12 +343,13 @@ function railMapPage(){
  const network=buildRailNetwork(model),mapSettings=settingsStore.get().map;
  main.innerHTML=railMapView({network,esc});
  let mode=selectedTrainMap?'selected':'all',sheetLevel='compact',sheetHidden=false,listHidden=false,listExpanded=false,selection=null,route=null,allMarkers=[];
+ $('.rail-live-map-wrap').insertAdjacentHTML('afterbegin',incidentSlot);refreshIncidentBanner();
  const markerKey=marker=>model.key(marker.train),refreshMarkers=()=>{allMarkers=activeTrainMarkers(model,new Date(),mapSettings.grades).map(marker=>({...marker,key:markerKey(marker)}));};
  const controller=mountRailMap($('#rail-map-canvas'),{network,center:railMapFocus||undefined,zoom:railMapFocus?9:6,markers:allMarkers,settings:mapSettings,onStation:openStationMap,onTrain:key=>selectTrain(model.byKey.get(key),allMarkers.find(marker=>marker.key===key),false)});
  disposeRailMap=()=>controller.destroy();railMapFocus=null;
  const selectionMarker=()=>{if(!selection)return null;const coord=snapshotTrackPosition(model,selection.train,selection.snapshot);return coord?{coord,train:selection.train,query:selection.query,snapshot:selection.snapshot,key:model.key(selection.train),color:selection.color,label:`${selection.train.grade} ${selection.train.no}`,selected:true}:null;};
  const routePoints=()=>route?.paths.flatMap(path=>path.map(point=>point.coord))||[];
- const updateMap=()=>{const selected=selectionMarker(),markers=mode==='selected'?(selected?[selected]:[]):allMarkers.filter(marker=>marker.coord).map(marker=>({...marker,selected:selected?.key===marker.key}));if(selected&&!markers.some(marker=>marker.key===selected.key))markers.push(selected);controller.update({markers,paths:selection&&mapSettings.selectedTrain?(route?.paths||[]).map(points=>({points,color:selection.color})):[]});main.querySelectorAll('[data-map-mode]').forEach(button=>button.setAttribute('aria-selected',String(button.dataset.mapMode===mode)));};
+ const updateMap=()=>{const selected=selectionMarker(),markers=mode==='selected'?(selected?[selected]:[]):allMarkers.filter(marker=>marker.coord).map(marker=>({...marker,selected:selected?.key===marker.key}));if(selected&&!markers.some(marker=>marker.key===selected.key))markers.push(selected);controller.update({markers,closure:incidentClosure(model),paths:selection&&mapSettings.selectedTrain?(route?.paths||[]).map(points=>({points,color:selection.color})):[]});main.querySelectorAll('[data-map-mode]').forEach(button=>button.setAttribute('aria-selected',String(button.dataset.mapMode===mode)));};
  const fitRoute=()=>{
   const points=routePoints();
   if(!points.length)return notify('검증된 운행 선형이 없습니다.');
@@ -371,7 +383,7 @@ function railMapPage(){
  main.querySelectorAll('[data-map-mode]').forEach(button=>button.onclick=()=>{if(button.dataset.mapMode==='selected'&&!selection)return notify('지도에서 열차를 선택하세요.');mode=button.dataset.mapMode;updateMap();});
  $('#rail-map-search').onsubmit=e=>{e.preventDefault();const value=e.target.elements.query.value.trim(),name=value.replace(/역$/,'');if(!value)return;const station=network.stations.find(record=>record.name===name&&!record.mapOnly);if(station){controller.focus(station.coord,10);e.target.hidden=true;return;}const compact=value.replace(/\s+/g,'').toLowerCase(),train=model.trains.find(item=>String(item.no).toLowerCase()===compact||`${item.grade}${item.no}`.replace(/\s+/g,'').toLowerCase()===compact);if(train){selectedTrainMap=null;selectTrain(train);e.target.hidden=true;return;}notify('일치하는 역 또는 열차를 찾지 못했습니다.');};
  bindSheet();updateMap();if(selectedTrainMap)selectTrain(selectedTrainMap.train,null,true);
- railMapTimer=setTimeout(function refresh(){if(location.hash!=='#rail-map')return;refreshMarkers();if(selection){const current=selection.fixedQuery?{query:selection.fixedQuery,snapshot:operationSnapshot(model,selection.train,selection.fixedQuery,new Date())}:trainSnapshotAt(model,selection.train,new Date());if(current)Object.assign(selection,current);}updateMap();bindSheet();railMapTimer=setTimeout(refresh,30000);},0);
+ railMapTimer=setTimeout(function refresh(){if(location.hash!=='#rail-map')return;refreshMarkers();refreshIncidentBanner();if(selection){const current=selection.fixedQuery?{query:selection.fixedQuery,snapshot:operationSnapshot(model,selection.train,selection.fixedQuery,new Date())}:trainSnapshotAt(model,selection.train,new Date());if(current)Object.assign(selection,current);}updateMap();bindSheet();railMapTimer=setTimeout(refresh,30000);},0);
 }
 function stationInfoPage(){
  const network=buildRailNetwork(model),mapStation=network.stations.find(record=>record.name===selectedStationName)||network.stations.find(record=>record.name===q?.from)||network.stations[0],record=mapStation&&model.stationRecords.find(item=>item.name===mapStation.name);if(!mapStation)throw Error('역 정보를 찾을 수 없습니다.');
@@ -380,11 +392,11 @@ function stationInfoPage(){
  if(searchable){main.querySelector('[data-station-action=search]').onclick=()=>{q={...queryFromSettings(settingsStore.get(),model,kstDate()),from:station.name,to:q?.to===station.name?'':q?.to||''};homeTab='booking';go('search');};
  main.querySelector('[data-station-action=timetable]').onclick=()=>go('station-timetable');}
  main.querySelector('[data-station-action=map]').onclick=()=>{railMapFocus=station.coordinate;go('rail-map');};
- main.querySelectorAll('[data-station-train]').forEach(button=>button.onclick=()=>{const train=service.trains.find(item=>String(item.no)===button.dataset.stationTrain);if(train)openTrainMap(train,trainRunQuery(model,train,kstDate()));});
+ main.querySelectorAll('[data-station-train]').forEach(button=>button.onclick=()=>{const row=departures.find(item=>String(item.train.no)===button.dataset.stationTrain);if(row)openTrainMap(row.train,trainRunQuery(model,row.train,row.serviceDate));});
 }
 function stationTimetablePage(){
  const station=model.stationRecords.find(record=>record.name===selectedStationName);if(!station){go('rail-map');return;}const rows=stationTimetable(model,station.name);main.innerHTML=stationTimetableView({station,rows,esc});
- main.querySelectorAll('[data-timetable-train]').forEach(button=>button.onclick=()=>{const row=rows[+button.dataset.timetableTrain];openTrainMap(row.train,trainRunQuery(model,row.train,kstDate()));});
+ main.querySelectorAll('[data-timetable-train]').forEach(button=>button.onclick=()=>{const row=rows[+button.dataset.timetableTrain];openTrainMap(row.train,trainRunQuery(model,row.train,row.serviceDate));});
 }
 function trainMapPage(){
  if(!selectedTrainMap){const ticket=model.read().tickets.find(item=>item.status==='active'),train=ticket&&model.byKey.get(ticket.key);if(train)selectedTrainMap={train,query:{from:ticket.fromStn,to:ticket.toStn,date:ticket.travelDate}};}
@@ -396,7 +408,7 @@ function settingsMapPage(){
  $('#reset-map-settings').onclick=async()=>{try{const next=settingsStore.get();next.map=defaultSettings().map;await settingsStore.save(next);settingsMapPage();notify('지도 표시 설정을 초기화했습니다.');}catch(error){fail(error);}};
 }
 function myPage() {
-  const state=model.read();main.innerHTML=moreView({state})+`<section class="settings-section"><h3>앱</h3><div class="settings-group"><button class="setting-row" id="install-app"><span><b>레일링크 앱 설치</b><small>지원되는 브라우저에서 홈 화면에 추가</small></span><span>›</span></button></div></section>${state.watches.length?`<section class="settings-section"><h3>좌석 대기 기록</h3><div class="settings-group">${state.watches.map(w=>`<div class="setting-row"><span><b>${esc(w.q.from)} → ${esc(w.q.to)}</b><small>${esc(w.q.date)} · 앱을 열어 잔여석 다시 확인</small></span><button data-action="watch-search" data-value="${w.id}">조회</button><button data-action="remove-watch" data-value="${w.id}">삭제</button></div>`).join('')}</div></section>`:''}`;
+  const state=model.read();main.innerHTML=moreView({state})+(incidentNotice(model)?'<section class="settings-section"><button type="button" data-action="incident-notice">사고 시뮬레이션 공지</button></section>':'')+`<section class="settings-section"><h3>앱</h3><div class="settings-group"><button class="setting-row" id="install-app"><span><b>레일링크 앱 설치</b><small>지원되는 브라우저에서 홈 화면에 추가</small></span><span>›</span></button></div></section>${state.watches.length?`<section class="settings-section"><h3>좌석 대기 기록</h3><div class="settings-group">${state.watches.map(w=>`<div class="setting-row"><span><b>${esc(w.q.from)} → ${esc(w.q.to)}</b><small>${esc(w.q.date)} · 앱을 열어 잔여석 다시 확인</small></span><button data-action="watch-search" data-value="${w.id}">조회</button><button data-action="remove-watch" data-value="${w.id}">삭제</button></div>`).join('')}</div></section>`:''}`;
   $('#install-app').onclick=()=>installApp(showDialog);
 }
 function settingsPage(){const state=model.read();main.innerHTML=settingsMainView({settings:settingsStore.get(),routeCount:state.routes.length});}
@@ -418,6 +430,22 @@ function confirmCancel(id){
  showDialog('예약을 취소할까요?',`<p>${mixed?'입석+좌석 승차권 1매 · 같은 열차 좌석 '+segments.length+'구간':group.length+'구간'} · ${esc(group[0].fromStn)} → ${esc(group.at(-1).toStn)}</p><p>환불 금액: <b>${won(group.reduce((sum,t)=>sum+t.totalFare,0))}</b></p><p>${mixed?'열차 출발 후에는 승차권을 취소할 수 없습니다.':'첫 열차가 출발하면 전체 취소할 수 없습니다.'}</p><button class="danger" id="confirm-cancel">예약 취소 확인</button>`);
  $('#confirm-cancel').onclick=async()=>{try{await model.cancel(id);dialog.close();render();notify('예약을 취소했습니다.');}catch(error){fail(error);}};
 }
+dialog.addEventListener('click',event=>{
+ if(event.target.closest('[data-action=incident-tickets]'))dialog.close();
+});
+let incidentPhase;
+function refreshIncidentPhase(){
+ const phase=model?.data.incident?.phase();
+ if(phase===incidentPhase||dialog.open)return;
+ incidentPhase=phase;
+ const screen=document.body.dataset.screen;
+ if(screen==='results'&&!dialog.open)resultPage();
+ else if(['home','search'].includes(screen))refreshIncidentBanner();
+ else if(['tickets','station-info','station-timetable','my'].includes(screen)&&!dialog.open)render();
+}
+setInterval(refreshIncidentPhase,15000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshIncidentPhase();});
+
 function render() {
   const route=location.hash.slice(1)||'home';
   disposeInventory();disposeRailMap();disposeRailMap=()=>{};clearTimeout(railMapTimer);
@@ -430,6 +458,7 @@ main.addEventListener('click',async e=>{
   const b=e.target.closest('[data-action]');if(!b){const card=e.target.closest('.train-card');if(card&&!e.target.closest('button,a,input,select'))card.querySelector('[data-action=book]:enabled')?.click();return;}if(b.disabled)return;
   const {action,value,index}=b.dataset;
   try {
+    if(action==='incident-notice'){const notice=incidentNotice(model);if(notice)showDialog('사고 시뮬레이션 운행 조정',incidentDetails(model,notice,esc));}
     if(action==='nav'){if(value==='search')homeTab='booking';go(value);}
     if(action==='detail')details(results[index].train,q);
     if(action==='draft-detail')details(model.byKey.get(draft.key),draft.q);

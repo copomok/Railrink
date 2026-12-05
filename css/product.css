@@ -32,3 +32,10 @@
 .station-shortcuts{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.station-shortcuts button{font-size:12px;padding:8px 10px}.station-search+#station-shortcuts:empty{display:none}#favorite-station{width:100%;font-size:12px;margin:0 0 12px}
 
 .standing-actions{display:grid;gap:12px;margin-top:18px}.standing-actions button{margin:0}.standing-actions #back-general{justify-self:start}
+.rail-incident-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;margin:0 0 12px;border:1px solid #deab60;border-radius:12px;background:#fff6e6;color:#6a3909}
+.rail-incident-banner strong,.rail-incident-banner small{display:block}
+.rail-incident-banner p{margin:3px 0 0;font-size:12px}
+.rail-incident-banner button{flex:none;min-height:40px;padding-inline:9px;font-size:12px}
+.rail-incident-details ul{list-style:none;padding:0}
+.rail-incident-details li{display:grid;gap:3px;padding:10px 0;border-top:1px solid var(--line,#ddd)}
+[data-theme=dark] .rail-incident-banner{background:#392a1b;color:#ffe0ac;border-color:#9f7748}

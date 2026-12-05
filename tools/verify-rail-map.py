@@ -92,6 +92,27 @@ with tempfile.TemporaryDirectory(prefix='rail-map-') as directory:
    pc.wait_for_function("document.querySelector('#rail-map-canvas').dataset.zoom==='6.500'")
    assert pc_canvas.bounding_box()['width']==1440
    pc.screenshot(path=str(out/'03-desktop-train-map.png'),full_page=False)
+   incident=context.new_page();incident.on('pageerror',lambda error:errors.append(str(error)))
+   incident.clock.install(time=datetime.datetime(2026,12,5,1,29,55,tzinfo=datetime.timezone.utc))
+   incident.goto('http://127.0.0.1:4196/Railrink/#rail-map')
+   incident.wait_for_selector('.rail-source-track')
+   assert incident.locator('.rail-incident-banner').count()==0
+   incident.clock.fast_forward(35000)
+   incident.wait_for_selector('.rail-incident-banner[data-incident-phase=restricted]')
+   assert incident.locator('.rail-incident-closure').get_attribute('points').count(' ')>=13
+   incident.locator('[data-action=incident-notice]').click()
+   assert '1252호' in incident.locator('.rail-incident-details').inner_text()
+   incident.locator('#close-dialog').click()
+   incident.locator('[data-map-search-toggle]').click()
+   incident.locator('#rail-map-search input').fill('1245')
+   incident.locator('#rail-map-search [type=submit]').click()
+   assert '운휴' in incident.locator('.rail-sheet-primary').inner_text()
+   assert incident.locator('.rail-train-marker.selected').count()==0
+   incident.clock.set_system_time(datetime.datetime(2026,12,5,9,30,tzinfo=datetime.timezone.utc))
+   incident.clock.fast_forward(35000)
+   incident.wait_for_selector('.rail-incident-banner[data-incident-phase=recovered]')
+   assert incident.locator('.rail-incident-closure').count()==0
+   assert '운휴' in incident.locator('.rail-sheet-primary').inner_text()
    assert not errors,errors
    print('PASS: representative trains, restored shared paths including Haengsin–Jugyo, no synthetic links, persistent full-screen map/settings, touch pinch, cursor zoom, marker selection without reframing, dismissible list and desktop layout, zero browser errors.')
    browser.close()
