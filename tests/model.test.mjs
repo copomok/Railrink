@@ -18,13 +18,29 @@ const q={from:'서울',to:'부산',date:addDays(kstDate(),1),pax:1,cls:'general'
 const reset=()=>{memory.clear();context.RailData.invalidate();};
 const candidate=(query=q)=>model.search(query).find(r=>!r.departed&&model.availability(r.train,query).available>=+query.pax);
 function draftFor(r,query=q) {return {key:r.key,q:{...query},seats:model.seats(r.train,query).flatMap(c=>c.seats).filter(s=>!s.blocked).slice(0,+query.pax).map(s=>s.id),names:Array(+query.pax).fill('테스트'),discount:'none'};}
+test('독립 예매 앱은 공통 사고 운휴 열차를 검색·재고·예매·대기에서 제외한다',()=>{
+  const at=new Date('2026-12-05T10:31:00+09:00');
+  const incidentModel=createModel(context.RailData,storage,()=>at);
+  const cancelled=incidentModel.trains.find(train=>String(train.no)==='1245');
+  const unaffected=incidentModel.trains.find(train=>String(train.no)==='1250');
+  const cancelledQuery={...q,from:'문의',to:'상주',date:'2026-12-05'};
+  const unaffectedQuery={...q,from:'상주',to:'문의',date:'2026-12-05'};
+  assert.equal(incidentModel.incidentBlocked(cancelled,cancelledQuery),true);
+  assert.equal(incidentModel.incidentBlocked(unaffected,unaffectedQuery),false);
+  assert.ok(incidentModel.search(cancelledQuery).every(row=>String(row.train.no)!=='1245'));
+  assert.equal(incidentModel.availability(cancelled,cancelledQuery).available,0);
+  assert.throws(()=>incidentModel.bookMany([{key:incidentModel.key(cancelled),q:cancelledQuery,seats:[],discount:'none'}]),/운휴하는 열차/);
+  assert.throws(()=>incidentModel.watch(incidentModel.key(cancelled),cancelledQuery),/운휴하는 열차/);
+});
 test('both apps consume the original files and one shared railway domain',()=>{
   assert.ok(context.RailData.trains.length>1800);
   assert.deepEqual(model.stationRecords.find(station=>station.name==='서울').coordinate,context.RailData.coordinate('서울'));
   assert.ok(sharedFiles().includes('js/shared/nimbi_rail_domain.js'));
   assert.ok(sharedFiles().includes('data/nimbi_global_schedule_revision.js'));
   assert.ok(ticketExcludedFiles.every(file=>!sharedFiles().includes(file)));
-  assert.ok(sharedFiles().length<30);
+  assert.ok(sharedFiles().length<=30);
+  assert.ok(sharedFiles().includes('data/nimbi_incident_plan.js'));
+  assert.ok(context.RailData.incident);
   assert.ok(sharedFiles().includes('data/nimbi_mainline_map.js'));
   assert.ok(sharedFiles().includes('data/nimbi_latest_map.js'));
   assert.ok(fs.statSync(path.join(sourceRoot,'data/nimbi_mainline_map.js')).size<288*1024);

@@ -14,6 +14,13 @@ test('transfer search crosses midnight with valid wait, both arrival times, and 
  assert.equal(model.transfers({...q,minWait:6,maxWait:60}).length,0);
  assert.throws(()=>model.transfers({...q,minWait:60,maxWait:3}),/환승 대기/);
 });
+test('환승 검색은 선행 또는 후행 열차가 사고 운휴면 경로를 제안하지 않는다',()=>{
+ for(const blocked of ['A','B']){
+  const incidentModel=createModel({...data,incident:{isCancelled:train=>train.no===blocked}},
+   {getItem:()=>null},()=>new Date('2026-10-29T03:00:00Z'));
+  assert.equal(incidentModel.transfers(q).length,0,blocked);
+ }
+});
 test('direct and transfer search reuse each train timetable instead of rebuilding every segment',()=>{
  let stopReads=0;const counted=createModel({...data,stops:t=>{stopReads++;return t.stops.filter(s=>!s.pass);}}, {getItem:()=>null},()=>new Date('2026-10-29T03:00:00Z'));
  stopReads=0;counted.search(q);counted.transfers(q);counted.transfers(q);

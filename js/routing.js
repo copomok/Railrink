@@ -45,6 +45,7 @@ export function findTransfers(model,q,now) {
   const arrival=dep+b.seg.duration*60000,duration=(arrival-a.dep)/60000,rank={departure:a.dep,duration,fare:0};
   if(q.sort!=='fare'&&paths.length===limit&&compare(rank,paths.at(-1))>=0)continue;
   const legs=[{...a,key:firstKey,q:{...q,to:a.seg.to,date:firstDate},fare:model.quoteFare(a.train,q.from,a.seg.to,q.cls)},{...b,key:secondKey,dep,arr:arrival,q:{...q,from:a.seg.to,date:secondDate},fare:model.quoteFare(b.train,a.seg.to,q.to,q.cls)}];
+  if(legs.some(leg=>model.incidentBlocked(leg.train,leg.q)))continue;
   addPath({key:pathKey,legs,via:a.seg.to,wait,duration,fare:legs[0].fare+legs[1].fare,departure:a.dep,arrival});
    }
   }

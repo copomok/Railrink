@@ -75,7 +75,7 @@ export function createModel(data, storage, now = () => new Date()) {
       if(!matchesFamily(t.grade,q.family))return [];
       if(q.grade&&q.grade!=='all'&&q.grade!==t.grade)return [];
       if(!supportsClass(t,q.cls))return [];
-      const seg=segment(t,q.from,q.to);if(!seg)return [];
+      const seg=segment(t,q.from,q.to);if(!seg||incidentBlocked(t,q))return [];
       const departureTime=+departure(seg,q.date),departed=departureTime<=currentTime;
       if(departed&&q.hideDeparted!==false)return [];
       const depMinute=minuteOf(seg.dep),after=minuteOf(q.after),before=minuteOf(q.before);
@@ -88,7 +88,12 @@ export function createModel(data, storage, now = () => new Date()) {
     return seg?addDays(q.date,-Math.floor(seg.departureMinutes/1440)):q.date;
   }
 
-  function availability(t,q) {return data.inventory(t,q.from,q.to,serviceDate(t,q),q.cls);}
+  function incidentBlocked(t,q){return !!data.incident?.isCancelled(t,serviceDate(t,q),now());}
+
+  function availability(t,q) {
+    const state=data.inventory(t,q.from,q.to,serviceDate(t,q),q.cls);
+    return incidentBlocked(t,q)?{...state,eligible:false,available:0,reason:'incident_cancelled'}:state;
+  }
   function seats(t,q) {
     const cars=data.classCars(data.cars(data.formation(t.grade,t.no)),q.cls);
     data.virtualSeats(t.no,serviceDate(t,q),cars,q.from,q.to,q.cls);
@@ -110,6 +115,7 @@ export function createModel(data, storage, now = () => new Date()) {
     check(train,'열차가 변경되었습니다. 다시 조회하세요.');
     const seg=segment(train,q.from,q.to);
     check(seg && departure(seg,q.date)>now(),'이미 출발한 열차는 예약할 수 없습니다.');
+    check(!incidentBlocked(train,q),'사고로 운휴하는 열차는 예매할 수 없습니다.');
     const old=replaceId?state.tickets.find(t=>t.id===replaceId):null;
     if(replaceId)check(!old?.groupId,'통합 여정은 전체 취소 후 다시 예약하세요.');
     if(replaceId) check(old?.status==='active' && new Date(old.departure)>now(),'변경할 예약을 찾을 수 없거나 이미 출발했습니다.');
@@ -225,11 +231,12 @@ export function createModel(data, storage, now = () => new Date()) {
   function watch(trainKey,q) {
     validateQuery(q);const t=byKey.get(trainKey),seg=t&&segment(t,q.from,q.to);
     check(seg&&departure(seg,q.date)>now(),'출발 전 열차만 대기 목록에 담을 수 있습니다.');
+    check(!incidentBlocked(t,q),'사고로 운휴하는 열차는 대기 목록에 담을 수 없습니다.');
     const state=read();
     if(!state.watches.some(w=>w.key===trainKey&&JSON.stringify(w.q)===JSON.stringify(q))) state.watches.push({id:crypto.randomUUID(),key:trainKey,q:{...q}});
     return save(state);
   }
-  const model={conflictingTicket,data,trains,stations,stationRecords,key,byKey,read,save,migrateStoredTickets,search,segment,timetable,supportsClass,quoteFare,serviceDate,availability,seats,book,bookMany,cancel,cancelGroup,removeHistory,autoAssign,mixed,flexible,watch,departure,validateQuery};
+  const model={conflictingTicket,data,trains,stations,stationRecords,key,byKey,read,save,migrateStoredTickets,search,segment,timetable,supportsClass,quoteFare,serviceDate,incidentBlocked,availability,seats,book,bookMany,cancel,cancelGroup,removeHistory,autoAssign,mixed,flexible,watch,departure,validateQuery};
   model.transfers=q=>{validateQuery(q);return findTransfers(model,q,now());};
   return model;
 }

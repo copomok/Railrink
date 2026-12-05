@@ -44,6 +44,15 @@ test('ticket list keeps booked times and adds endpoint delay labels',()=>{
  const html=ticketsView({model,esc:String,grade:String,won:String,icon:()=>'',delayState:()=>({departureDelay:4,arrivalDelay:6,delayConfirmed:false})});
  assert.match(html,/>08:00<\/b><small class="ticket-delay">\(4분 지연 예상\)/);assert.match(html,/>10:00<\/b><small class="ticket-delay">\(6분 지연 예상\)/);
 });
+test('기존 승차권의 운휴는 삭제·자동 환불 없이 확인 필요로 안내한다',()=>{
+ const future={...t,departure:'2099-10-30T00:00:00.000Z',arrival:'2099-10-30T02:00:00.000Z',travelDate:'2099-10-30'};
+ const model={read:()=>({tickets:[future]}),byKey:new Map([[future.key,{no:future.trainNo}]]),
+  incidentBlocked:()=>true,data:{colors:{KTX:'#123'}}};
+ const html=ticketsView({model,esc:String,grade:String,won:String,icon:()=>''});
+ assert.match(html,/운휴 확인 필요/);
+ assert.match(html,/자동 환불은 제공되지 않습니다/);
+ assert.match(html,/환불 신청/);
+});
 test('mixed seat segments render as one train and seat change guidance, never a transfer',()=>{
  const firstTicket={...t,id:'mixed-1',groupId:'mixed',groupType:'mixed',sameTrain:true,toStn:'대전',arr:'09:00',arrival:new Date(at('09:00')).toISOString()};
  const secondTicket={...firstTicket,id:'mixed-2',fromStn:'대전',toStn:'부산',dep:'09:10',arr:'10:00',departure:new Date(at('09:10')).toISOString(),arrival:new Date(at('10:00')).toISOString(),seatClass:'standing',seats:[]};
