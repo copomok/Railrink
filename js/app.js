@@ -1,3 +1,4 @@
+import {isStationRoute,mountStationPage} from './stations.js';
 import {incidentBanner,incidentClosure,incidentDetails,incidentNotice,nextIncidentBoundary} from './incident.js';
 import {createBoardingController} from './boarding-controller.js';
 import {createBoardingAlerts} from './boarding-notifications.js';
@@ -14,8 +15,8 @@ import {seatsView} from './seats-view.js';
 import {openStationPicker} from './station-picker.js';
 import {previewPass,travelBoard} from './travel-tools.js';
 import {openOperation,operationSnapshot} from './operations.js';
-import {activeTrainMarkers,buildRailNetwork,mountRailMap,snapshotTrackPosition,stationServices,stationTimetable,trainRunQuery,trainSnapshotAt,trainTrackRoute} from './rail-map.js';
-import {mapSettingsView,railMapView,stationDetailView,stationTimetableView,trainMapSheetView} from './rail-map-view.js';
+import {activeTrainMarkers,buildRailNetwork,mountRailMap,snapshotTrackPosition,trainRunQuery,trainSnapshotAt,trainTrackRoute} from './rail-map.js';
+import {mapSettingsView,railMapView,trainMapSheetView} from './rail-map-view.js';
 import {ticketsView,ticketsCSV} from './tickets.js';
 import {ticketQR} from './ticket-qr.js';
 import {combinedTicket,isSameTrainSeatJourney,logicalTicketCount,orderedTicketGroup,seatSegments} from './ticket-journey.js';
@@ -48,13 +49,13 @@ function recent(){try{return JSON.parse(localStorage.getItem(recentKey)||'[]').f
 function saveRecent(){try{localStorage.setItem(recentKey,JSON.stringify([{from:q.from,to:q.to},...recent().filter(r=>r.from!==q.from||r.to!==q.to)].slice(0,5)));}catch{}}
 function shell(route){
  document.body.dataset.screen=route;
- const titles={boarding:'스마트 탑승 도우미','tour-routes':'관광열차 계통','tour-product':'관광상품','tour-itinerary':'여행 일정','route-details':'경로 상세',results:'열차 조회',seats:'좌석 선택',passengers:'승객 정보',review:'예약 정보 확인',complete:'예약 완료',tickets:'내 승차권',travel:'기차 여행',my:'더보기',settings:'설정','settings-search':'열차 조회 기본 설정','settings-seat':'좌석 · 환승 선호','settings-routes':'자주 이용하는 구간','settings-alerts':'운행 및 탑승 알림','settings-boarding':'스마트 탑승 도우미','settings-appearance':'화면 및 접근성','settings-data':'데이터 및 저장 공간','settings-privacy':'개인정보 및 보안','settings-about':'앱 정보 및 도움말','settings-map':'지도 표시 설정','rail-map':'철도 지도','station-info':'역 정보','station-timetable':'역 시간표','train-map':'열차 위치 보기',passes:'정기 일정',board:'내 여행 일정'};
- const prev={boarding:boarding?.origin||'tickets','tour-routes':tourOrigin,'tour-product':tourOrigin,'tour-itinerary':'tour-product','route-details':'results',results:q?.tourSystem?'tour-routes':q?.tourProductId?'tour-itinerary':'search',seats:'results',passengers:'seats',review:'passengers',complete:'tickets',settings:'my','settings-search':'settings','settings-seat':'settings','settings-routes':'settings','settings-alerts':'settings','settings-boarding':'settings','settings-appearance':'settings','settings-data':'settings','settings-privacy':'settings','settings-about':'settings','settings-map':'settings','rail-map':'my','station-info':'rail-map','station-timetable':'station-info','train-map':'rail-map'};
+ const titles={boarding:'스마트 탑승 도우미','tour-routes':'관광열차 계통','tour-product':'관광상품','tour-itinerary':'여행 일정','route-details':'경로 상세',results:'열차 조회',seats:'좌석 선택',passengers:'승객 정보',review:'예약 정보 확인',complete:'예약 완료',tickets:'내 승차권',travel:'기차 여행',my:'더보기',settings:'설정','settings-search':'열차 조회 기본 설정','settings-seat':'좌석 · 환승 선호','settings-routes':'자주 이용하는 구간','settings-alerts':'운행 및 탑승 알림','settings-boarding':'스마트 탑승 도우미','settings-appearance':'화면 및 접근성','settings-data':'데이터 및 저장 공간','settings-privacy':'개인정보 및 보안','settings-about':'앱 정보 및 도움말','settings-map':'지도 표시 설정','rail-map':'철도 지도',stations:'역 정보','stations-nearby':'가까운 역','station-info':'역 정보','station-timetable':'역 시간표','train-map':'열차 위치 보기',passes:'정기 일정',board:'내 여행 일정'};
+ const prev={boarding:boarding?.origin||'tickets','tour-routes':tourOrigin,'tour-product':tourOrigin,'tour-itinerary':'tour-product','route-details':'results',results:q?.tourSystem?'tour-routes':q?.tourProductId?'tour-itinerary':'search',seats:'results',passengers:'seats',review:'passengers',complete:'tickets',settings:'my','settings-search':'settings','settings-seat':'settings','settings-routes':'settings','settings-alerts':'settings','settings-boarding':'settings','settings-appearance':'settings','settings-data':'settings','settings-privacy':'settings','settings-about':'settings','settings-map':'settings','rail-map':'my','station-info':'stations','stations-nearby':'stations','station-timetable':'station-info','train-map':'rail-map'};
  const brand=`<a href="#home" class="brand"><svg viewBox="0 0 60 36" aria-hidden="true"><path d="M2 30 22 8Q26 4 32 4h25l-8 7H32L15 30Z" fill="#159ee1"/><path d="m21 30 13-15h17l-7 7h-7l-7 8Z" fill="#1d6feb"/></svg><b>레일링크 <em>TICKET</em></b></a>`;
  $('.top').innerHTML=['home','search'].includes(route)?`${brand}<button id="home-notifications" class="header-icon" aria-label="여행 알림">${icon('bell')}</button>`:`<a href="#${prev[route]||'search'}" class="header-icon" aria-label="뒤로">${icon('back')}</a><h1>${titles[route]||'레일링크'}</h1><button class="header-icon" id="help" aria-label="이용 안내">?</button>`;
  if(route==='seats')$('.top').innerHTML='<h1>좌석 선택</h1><a href="#results" class="header-icon seat-close" aria-label="좌석 선택 닫기">×</a>';
  if($('#help'))$('#help').onclick=()=>showDialog('레일링크 이용 안내','<p>레일링크에서 열차를 조회하고 승차권을 발매할 수 있습니다.</p><p>예약은 이 브라우저에 저장됩니다.</p><a href="/NIMBYRAILTABLE/">NIMBY Rail 철도 정보 ↗</a>');
- const navItems=[['home','home','홈'],['search','ticket','예매'],['tickets','card','승차권'],['travel','bag','여행'],['my','more','더보기']];
+ const navItems=[['home','home','홈'],['stations','pin','역'],['tickets','card','승차권'],['travel','bag','여행'],['my','more','더보기']];
  $('.navigation').innerHTML=navItems.map(([route,i,label])=>`<a href="#${route}" data-nav="${route}">${icon(i)}<span>${label}</span></a>`).join('');
  if($('#home-notifications'))$('#home-notifications').onclick=()=>{
    const journeys=boarding?.service.upcoming()||[];
@@ -405,18 +406,22 @@ function railMapPage(){
  bindSheet();updateMap();if(selectedTrainMap)selectTrain(selectedTrainMap.train,null,true);
  railMapTimer=setTimeout(function refresh(){if(location.hash!=='#rail-map')return;refreshMarkers();if(selection){const current=selection.fixedQuery?{query:selection.fixedQuery,snapshot:operationSnapshot(model,selection.train,selection.fixedQuery,new Date())}:trainSnapshotAt(model,selection.train,new Date());if(current)Object.assign(selection,current);}updateMap();bindSheet();railMapTimer=setTimeout(refresh,30000);},0);
 }
-function stationInfoPage(){
- const network=buildRailNetwork(model),mapStation=network.stations.find(record=>record.name===selectedStationName)||network.stations.find(record=>record.name===q?.from)||network.stations[0],record=mapStation&&model.stationRecords.find(item=>item.name===mapStation.name);if(!mapStation)throw Error('역 정보를 찾을 수 없습니다.');
- const station={...(record||{}),name:mapStation.name,sourceId:mapStation.sourceId||record?.sourceId||'',coordinate:mapStation.coord},searchable=Boolean(record);selectedStationName=station.name;
- const service=searchable?stationServices(model,station.name):{lines:[],trains:[]},departures=searchable?stationTimetable(model,station.name):[];main.innerHTML=stationDetailView({station,lines:service.lines,trains:service.trains,departures,searchable,esc});
- if(searchable){main.querySelector('[data-station-action=search]').onclick=()=>{q={...queryFromSettings(settingsStore.get(),model,kstDate()),from:station.name,to:q?.to===station.name?'':q?.to||''};homeTab='booking';go('search');};
- main.querySelector('[data-station-action=timetable]').onclick=()=>go('station-timetable');}
- main.querySelector('[data-station-action=map]').onclick=()=>{railMapFocus=station.coordinate;go('rail-map');};
- main.querySelectorAll('[data-station-train]').forEach(button=>button.onclick=()=>{const row=departures.find(item=>String(item.train.no)===button.dataset.stationTrain);if(row)openTrainMap(row.train,trainRunQuery(model,row.train,row.serviceDate));});
-}
-function stationTimetablePage(){
- const station=model.stationRecords.find(record=>record.name===selectedStationName);if(!station){go('rail-map');return;}const rows=stationTimetable(model,station.name);main.innerHTML=stationTimetableView({station,rows,esc});
- main.querySelectorAll('[data-timetable-train]').forEach(button=>button.onclick=()=>{const row=rows[+button.dataset.timetableTrain];openTrainMap(row.train,trainRunQuery(model,row.train,row.serviceDate));});
+function stationPage(route){
+ const directory=new Map(model.stationRecords.map(record=>[record.name,record]));
+ for(const record of buildRailNetwork(model).stations){
+  const station=directory.get(record.name);
+  if(!station?.coordinate)directory.set(record.name,{...station,name:record.name,coordinate:record.coord});
+ }
+ const station=directory.get(selectedStationName)||directory.get(q?.from);
+ mountStationPage({host:main,route,model,station,records:[...directory.values()].sort((a,b)=>a.name.localeCompare(b.name,'ko')),esc,showDialog,dialog,
+  onStation:openStationMap,
+  onMap:record=>{railMapFocus=record.coordinate;go('rail-map');},
+  onBook:record=>{
+   q={...queryFromSettings(settingsStore.get(),model,kstDate()),from:record.name,to:q?.to===record.name?'':q?.to||''};
+   homeTab='booking';go('search');
+  },
+  onTrain:row=>openTrainMap(row.train,trainRunQuery(model,row.train,row.serviceDate))
+ });
 }
 function trainMapPage(){
  if(!selectedTrainMap){const ticket=model.read().tickets.find(item=>item.status==='active'),train=ticket&&model.byKey.get(ticket.key);if(train)selectedTrainMap={train,query:{from:ticket.fromStn,to:ticket.toStn,date:ticket.travelDate}};}
@@ -476,8 +481,8 @@ function render() {
   const route=location.hash.slice(1)||'home';
   disposeInventory();disposeRailMap();disposeRailMap=()=>{};clearTimeout(railMapTimer);
   shell(route);
-  document.querySelectorAll('[data-nav]').forEach(a=>{const current=a.dataset.nav===(['complete','boarding'].includes(route)?'tickets':['passes','board','tour-routes','tour-product','tour-itinerary'].includes(route)?'travel':['results','seats','passengers','review'].includes(route)?'search':route.startsWith('settings')||['rail-map','station-info','station-timetable','train-map'].includes(route)?'my':route);if(current)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
-  try {({boarding:()=>boarding.render(),home:searchPage,search:searchPage,results:resultPage,'route-details':routeDetailPage,seats:seatsPage,passengers:passengerPage,review:reviewPage,complete:completePage,tickets:ticketsPage,travel:travelPage,'tour-routes':tourRoutesPage,'tour-product':tourProductPage,'tour-itinerary':tourItineraryPage,passes:passesPage,board:boardPage,my:myPage,settings:settingsPage,'settings-search':settingsSearchPage,'settings-seat':settingsSeatPage,'settings-routes':settingsRoutesPage,'settings-alerts':settingsAlertsPage,'settings-boarding':settingsBoardingPage,'settings-appearance':settingsAppearancePage,'settings-data':settingsDataPage,'settings-privacy':settingsPrivacyPage,'settings-about':settingsAboutPage,'settings-map':settingsMapPage,'rail-map':railMapPage,'station-info':stationInfoPage,'station-timetable':stationTimetablePage,'train-map':trainMapPage}[route]||searchPage)();document.title=`${['home','search'].includes(route)?'레일링크 · 열차 예매':main.querySelector('h2')?.textContent||'레일링크'} · RailLink`;}
+  document.querySelectorAll('[data-nav]').forEach(a=>{const current=a.dataset.nav===(['complete','boarding'].includes(route)?'tickets':['passes','board','tour-routes','tour-product','tour-itinerary'].includes(route)?'travel':isStationRoute(route)?'stations':['search','results','route-details','seats','passengers','review'].includes(route)?'home':route.startsWith('settings')||['rail-map','train-map'].includes(route)?'my':route);if(current)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
+  try {({boarding:()=>boarding.render(),home:searchPage,search:searchPage,results:resultPage,'route-details':routeDetailPage,seats:seatsPage,passengers:passengerPage,review:reviewPage,complete:completePage,tickets:ticketsPage,travel:travelPage,'tour-routes':tourRoutesPage,'tour-product':tourProductPage,'tour-itinerary':tourItineraryPage,passes:passesPage,board:boardPage,my:myPage,settings:settingsPage,'settings-search':settingsSearchPage,'settings-seat':settingsSeatPage,'settings-routes':settingsRoutesPage,'settings-alerts':settingsAlertsPage,'settings-boarding':settingsBoardingPage,'settings-appearance':settingsAppearancePage,'settings-data':settingsDataPage,'settings-privacy':settingsPrivacyPage,'settings-about':settingsAboutPage,'settings-map':settingsMapPage,'rail-map':railMapPage,stations:()=>stationPage(route),'stations-nearby':()=>stationPage(route),'station-info':()=>stationPage(route),'station-timetable':()=>stationPage(route),'train-map':trainMapPage}[route]||searchPage)();document.title=`${['home','search'].includes(route)?'레일링크 · 열차 예매':main.querySelector('h2')?.textContent||'레일링크'} · RailLink`;}
   catch(error){main.innerHTML=heading('PLEASE TRY AGAIN','화면을 불러오지 못했습니다')+`<div class="empty"><p>${esc(error.message)}</p><button data-action="nav" data-value="search">검색으로 돌아가기</button><button data-action="export">저장 데이터 내보내기</button></div>`;}
 }
 main.addEventListener('click',async e=>{
