@@ -1,3 +1,4 @@
+import {matchesFamily,trainFamilies,trainFamily} from './train-families.js';
 import {matchesStation} from './journey.js';
 import {closestStations} from './station-picker.js';
 import {trainRunQuery} from './rail-map.js';
@@ -27,7 +28,8 @@ const distanceLabel=km=>km<1?Math.round(km*1000)+'m':km.toFixed(km<10?1:0)+'km';
 export function stationEntries(model,name,now,includePass=false){
  const serviceDate=railServiceDate(now);
  return model.trains.flatMap(train=>{
-  const timeline=includePass?serviceTimeline(train.stops):model.timetable(train).timeline;
+  const incident=model.data.incident;
+  const timeline=includePass?serviceTimeline(incident?.effectiveStops?.(train,serviceDate,now)||train.stops):model.timetable(train).timeline;
   const first=timeline.find(stop=>stop.arrival!==null||stop.departure!==null);
   const last=timeline.findLast(stop=>stop.arrival!==null||stop.departure!==null);
   if(!first||!timeline.some(stop=>stop.departure!==null))return [];
@@ -39,7 +41,8 @@ export function stationEntries(model,name,now,includePass=false){
     train,stop,origin:first.s,destination:last.s,serviceDate,
     pass:includePass&&stop!==first&&stop!==last&&(stop.arrival===null||stop.departure===null||Boolean(model.data.isPass?.(train,name))),
     terminus:stop===last,
-    cancelled:Boolean(model.data.incident?.isCancelled(train,serviceDate,now)),
+    cancelled:Boolean(incident?.isCancelled(train,serviceDate,now)),
+    shortened:incident?.disposition?.(train,serviceDate,now)?.startsWith('rain_shortened_')||false,
     platform:model.data.platform?.(train.no,name)??null,
     arrivalAt:stop===first?null:eventTime(stop.arrival),
     departureAt:stop===last?null:eventTime(stop.departure)
@@ -60,6 +63,15 @@ export function boardEntries(rows,kind,now,estimate=()=>0){
  }).sort((a,b)=>a.expected-b.expected).slice(0,12);
 }
 
+function stationDelays(model,row,now){
+ if(row.cancelled||now.getTimezoneOffset()!==-540||!model.data.delayState)return null;
+ const query=trainRunQuery(model,row.train,row.serviceDate);
+ if(!query)return null;
+ try {
+  return operationSnapshot(model,row.train,query,now).nodes.find(node=>node.s===row.stop.s&&node.arrival===row.stop.arrival&&node.departure===row.stop.departure)||null;
+ } catch {return null;}
+}
+
 function openBoard({model,station,showDialog,dialog,esc}){
  let kind='departure';
  showDialog(`🚉 ${esc(station.name)}역`,`<div class="si-board-tabs"><button class="si-board-tab" data-board-kind="departure">▶ 출발</button><button class="si-board-tab" data-board-kind="arrival">▼ 도착</button></div><div id="station-board-display"></div>`);
@@ -74,15 +86,7 @@ function openBoard({model,station,showDialog,dialog,esc}){
  const draw=()=>{
   const now=new Date(),arrival=kind==='arrival';
   const rows=stationEntries(model,station.name,now);
-  const entries=boardEntries(rows,kind,now,(row,type)=>{
-   if(now.getTimezoneOffset()!==-540||!model.data.delayState)return 0;
-   const query=trainRunQuery(model,row.train,row.serviceDate);
-   if(!query)return 0;
-   try {
-    const stop=operationSnapshot(model,row.train,query,now).nodes.find(node=>node.s===row.stop.s&&(type==='arrival'?node.arrival===row.stop.arrival:node.departure===row.stop.departure));
-    return (type==='arrival'?stop?.arrivalDelay:stop?.delay)||0;
-   } catch {return 0;}
-  });
+  const entries=boardEntries(rows,kind,now,(row,type)=>{const stop=stationDelays(model,row,now);return (type==='arrival'?stop?.arrivalDelay:stop?.delay)||0;});
   dialog.querySelectorAll('[data-board-kind]').forEach(button=>{
    const active=button.dataset.boardKind===kind;
    button.classList.toggle('on',active);
@@ -312,64 +316,71 @@ function mountTimetable({content,model,station,records,onStation,onTrain,esc}){
  const filters=[
   ['dir','방향',[['all','전체'],['down','하행'],['up','상행']]],
   ['pass','통과 열차',[['all','포함'],['stop','정차만']]],
-  ['grade','등급',[['all','전체'],...['KTX','KTX-이음','SRT','ITX-새마을','ITX-청춘','무궁화호','남도해양','국악와인'].map(value=>[value,value])]],
+  ['grade','등급',trainFamilies],
   ['line','노선',[['all','전체'],...['경부선','경부고속선','호남선','전라선','경전선','중앙선','동해선','강릉선','중부내륙선'].map(value=>[value,value])]],
   ['terminal','당역 종착',[['all','포함'],['exclude','제외']]],
   ['night','심야 열차',[['all','전체'],['only','심야만'],['highlight','하이라이트']]]
  ];
  const clock=value=>value===null||value===undefined?'–':clockAt(value);
  const now=new Date();
- const events=station?stationEntries(model,station.name,now,true).map(row=>({row,time:row.departureAt??row.arrivalAt})):[];
+ const events=station?stationEntries(model,station.name,now,true).map(row=>{
+  const stop=stationDelays(model,row,now);
+  const arrivalDelay=row.arrivalAt===null?0:Math.max(0,stop?.arrivalDelay||0);
+  const departureDelay=row.departureAt===null?0:Math.max(0,stop?.delay||0);
+  const time=row.departureAt??row.arrivalAt;
+  const expected=time===null?null:time+(row.departureAt===null?arrivalDelay:departureDelay)*minute;
+  return {row,time,expected,delay:Math.max(arrivalDelay,departureDelay)};
+ }):[];
  const scheduled=events.filter(({row,time})=>!row.pass&&!row.cancelled&&time!==null).sort((a,b)=>a.time-b.time);
- let next=scheduled.find(({time})=>time>=Math.floor(+now/minute)*minute);
- let nextDay=false;
- if(station&&!next&&scheduled.length){
-  const tomorrow=new Date(midnight(railServiceDate(now))+28*60*minute);
-  next=stationEntries(model,station.name,tomorrow)
-   .filter(row=>!row.cancelled&&(row.departureAt!==null||row.arrivalAt!==null))
-   .map(row=>({row,time:row.departureAt??row.arrivalAt}))
-   .sort((a,b)=>a.time-b.time)[0];
-  nextDay=Boolean(next);
- }
- const availableGrades=new Set(events.map(({row})=>row.train.grade));
- const quickGrades=['KTX-이음','무궁화호'].filter(grade=>availableGrades.has(grade));
+ const currentMinute=Math.floor(+now/minute)*minute;
+ const nextByTime=scheduled.filter(event=>event.expected>=currentMinute).sort((a,b)=>a.expected-b.expected);
+ const directions=['up','down'];
+ const hasNextInBoth=directions.every(dir=>nextByTime.some(({row})=>row.train.dir===dir));
+ const nextServiceDay=new Date(midnight(railServiceDate(now))+28*60*minute);
+ const tomorrow=station&&!hasNextInBoth?stationEntries(model,station.name,nextServiceDay,true)
+  .filter(row=>!row.pass&&!row.cancelled&&(row.departureAt!==null||row.arrivalAt!==null))
+  .map(row=>({row,expected:row.departureAt??row.arrivalAt,nextDay:true}))
+  .sort((a,b)=>a.expected-b.expected):[];
+ const nextTrains=directions.map(dir=>nextByTime.find(({row})=>row.train.dir===dir)||tomorrow.find(({row})=>row.train.dir===dir));
+ const availableFamilies=new Set(events.filter(({row})=>!row.pass).map(({row})=>trainFamily(row.train.grade)));
+ const quickGrades=trainFamilies.filter(([family])=>availableFamilies.has(family));
  const iconStar='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z"/></svg>';
  const filterIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/><circle cx="8" cy="5" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="19" r="2"/></svg>';
  const badge=(train,value)=>`<span class="station-tt-grade" style="--station-grade:${esc(gradeColor(model,train.grade))}">${esc(value)}</span>`;
  const gradeLabel=train=>model.data.grades[train.grade]||train.grade;
- const nextKind=next?.row.departureAt!=null?'출발':'도착';
  content.innerHTML=`
-  <div id="station-tt-picker" ${station?'hidden':''}>${stationSearchView(station,esc)}</div>
+  <div id="station-tt-picker">${stationSearchView(station,esc)}</div>
   ${station?`<section class="station-tt-summary">
-   <button type="button" id="station-tt-change" class="station-tt-change" aria-expanded="false" aria-controls="station-tt-picker" aria-label="${esc(station.name)} · 역 변경">
+   <button type="button" id="station-tt-change" class="station-tt-change" aria-controls="station-tt-picker" aria-label="${esc(station.name)} · 역 변경">
     <span class="station-tt-station-icon">${glyph('train')}</span><span><span class="station-tt-summary-title"><strong>${esc(station.name)}</strong><small>오늘 기준 ${events.filter(({row})=>!row.pass).length}편</small></span>
     <span class="station-tt-first-last">첫차 ${clock(scheduled[0]?.time)} <i>·</i> 막차 ${clock(scheduled.at(-1)?.time)}</span></span>
    </button><button type="button" id="station-tt-favorite" ${model.stations.includes(station.name)?'':'hidden'}>${iconStar}<span>즐겨찾기</span></button>
   </section>
   <p id="station-tt-feedback" role="status" hidden></p>
-  ${next?`<button type="button" id="station-tt-next" class="station-tt-next"><span class="station-tt-next-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l8 8-8 8zM12 4l8 8-8 8z"/></svg>다음 열차</span>
-   <span class="station-tt-next-train"><span>${badge(next.row.train,next.row.train.no)} ${badge(next.row.train,gradeLabel(next.row.train))}</span><strong>${esc(next.row.destination)}행</strong></span>
-   <span class="station-tt-next-time"><small>${nextDay?'다음 운행일 ':''}${nextKind}</small><time>${clock(next.time)}</time></span><span aria-hidden="true">›</span></button>`:''}
+  <div class="station-tt-next-group" aria-label="방향별 다음 열차">${directions.map((dir,index)=>{
+   const next=nextTrains[index],label=dir==='up'?'상행':'하행';
+   const title=`<span class="station-tt-next-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l8 8-8 8zM12 4l8 8-8 8z"/></svg><span>${label}<br>다음 열차</span></span>`;
+   if(!next)return `<div class="station-tt-next station-tt-next-empty" data-next-direction="${dir}">${title}<span>예정 열차 없음</span></div>`;
+   const kind=next.row.departureAt===null?'도착':'출발';
+   return `<button type="button" class="station-tt-next" data-next-direction="${dir}" data-next-index="${index}">${title}
+    <span class="station-tt-next-train"><span>${badge(next.row.train,next.row.train.no)} ${badge(next.row.train,gradeLabel(next.row.train))}</span><strong>${esc(next.row.destination)}행</strong></span>
+    <span class="station-tt-next-time"><small>${next.nextDay?'다음 운행일 ':''}${kind}</small><time>${clock(next.expected)}</time></span><span aria-hidden="true">›</span></button>`;
+  }).join('')}</div>
   <form class="station-tt-search">
-   <div class="station-tt-toolbar"><div class="station-tt-chips" role="group" aria-label="빠른 필터">${[['all','전체'],['departure','출발'],['arrival','도착'],...quickGrades.map(grade=>[grade,grade])].map(([value,label])=>`<button type="button" data-tt-quick="${value}">${label}</button>`).join('')}</div>
+   <div class="station-tt-toolbar"><div class="station-tt-chips" role="group" aria-label="빠른 필터">${[['all','전체'],['departure','출발'],['arrival','도착'],...quickGrades].map(([value,label])=>`<button type="button" data-tt-quick="${value}">${label}</button>`).join('')}</div>
     <button type="button" id="station-tt-toggle" aria-expanded="false" aria-controls="station-tt-filters">${filterIcon} 정렬·필터</button>
    </div>
    <div class="station-tt-filters" id="station-tt-filters" hidden>
     <label>정렬<select name="sort"><option value="asc">시간 빠른 순</option><option value="desc">시간 늦은 순</option></select></label>
     ${filters.map(([key,label,choices])=>`<label>${label}<select name="${key}">${choices.map(([value,title])=>`<option value="${value}">${title}</option>`).join('')}</select></label>`).join('')}
     <label>시간 이후<input name="after" placeholder="예: 9:00" inputmode="numeric" pattern="[0-9]{1,2}:[0-5][0-9]"></label>
-    <button type="submit" class="station-tt-submit">적용</button>
+    <button type="button" class="station-tt-now">현재 시각 이후</button><button type="submit" class="station-tt-submit">적용</button>
    </div>
   </form><section id="station-tt-results" aria-label="역 시간표 결과"></section>`:''}`;
  const picker=content.querySelector('#station-tt-picker');
  const input=bindStationSearch(picker.querySelector('form'),records,onStation,esc);
  if(!station)return;
- const change=content.querySelector('#station-tt-change');
- change.onclick=()=>{
-  picker.hidden=!picker.hidden;
-  change.setAttribute('aria-expanded',String(!picker.hidden));
-  if(!picker.hidden)input.focus();
- };
+ content.querySelector('#station-tt-change').onclick=()=>input.focus();
  const form=content.querySelector('.station-tt-search'),filterPanel=form.querySelector('#station-tt-filters');
  const filterToggle=form.querySelector('#station-tt-toggle');
  const results=content.querySelector('#station-tt-results');
@@ -388,9 +399,9 @@ function mountTimetable({content,model,station,records,onStation,onTrain,esc}){
    feedback.hidden=false;feedback.textContent='즐겨찾기를 저장하지 못했습니다.';
   } finally {favorite.disabled=false;}
  };
- if(next)content.querySelector('#station-tt-next').onclick=()=>onTrain(next.row);
+ for(const button of content.querySelectorAll('[data-next-index]'))button.onclick=()=>onTrain(nextTrains[+button.dataset.nextIndex].row);
  const chips=[...form.querySelectorAll('[data-tt-quick]')];
- let kind='all';
+ let kind='all',afterNow=false;
  const toggleFilters=open=>{
   filterPanel.hidden=!open;
   filterToggle.setAttribute('aria-expanded',String(open));
@@ -399,12 +410,13 @@ function mountTimetable({content,model,station,records,onStation,onTrain,esc}){
  chips.forEach(button=>button.onclick=()=>{
   const value=button.dataset.ttQuick;
   if(value==='departure'||value==='arrival')kind=kind===value?'all':value;
-  else if(value==='all'){kind='all';form.reset();}
+  else if(value==='all'){kind='all';afterNow=false;form.reset();}
   else form.elements.grade.value=form.elements.grade.value===value?'all':value;
   draw();
  });
  function draw(){
   const query=Object.fromEntries(new FormData(form)),after=minuteOf(query.after);
+  const threshold=afterNow?Math.floor(Date.now()/minute)*minute:null;
   chips.forEach(button=>{
    const value=button.dataset.ttQuick;
    const allDefaults=kind==='all'&&query.grade==='all'&&query.dir==='all'&&query.pass==='all'&&query.line==='all'&&query.terminal==='all'&&query.night==='all'&&after===null&&query.sort==='asc';
@@ -418,29 +430,31 @@ function mountTimetable({content,model,station,records,onStation,onTrain,esc}){
    if(kind!=='all'&&(time===null||pass)||
     query.dir!=='all'&&train.dir!==query.dir||
     query.pass==='stop'&&pass||
-    !model.data.gradeMatch(train.grade,query.grade)||
+    !matchesFamily(train.grade,query.grade)||
     query.line!=='all'&&!String(train.line).includes(query.line)||
     query.terminal==='exclude'&&terminus||
     query.night==='only'&&!night||
-    after!==null&&minutes!==null&&minutes<after)return [];
-   return [{row,minutes,night}];
-  }).sort((a,b)=>a.minutes===null?Number(b.minutes!==null):b.minutes===null?-1:(a.minutes-b.minutes)*(query.sort==='desc'?-1:1));
+    (afterNow?(time===null||time<threshold):after!==null&&minutes!==null&&minutes<after))return [];
+   return [{row,order:afterNow?time:minutes,night,delay:event.delay}];
+  }).sort((a,b)=>a.order===null?Number(b.order!==null):b.order===null?-1:(a.order-b.order)*(query.sort==='desc'?-1:1));
   const timeCell=(time,type)=>time===null?'<span class="station-tt-no-time">–</span>':`<time class="station-tt-${type}">${clock(time)}</time>`;
   results.innerHTML=rows.length?`<div class="station-tt-table"><table aria-label="${esc(name)} 시간표">
    <thead><tr>${['열차번호','열차종류','목적지','도착','출발','운행정보'].map(label=>`<th scope="col">${label}</th>`).join('')}</tr></thead>
-   <tbody>${rows.map(({row,night},index)=>{
-    const status=row.cancelled?'운행 중지':row.pass?'통과':row.departureAt===null?'도착':'출발';
-    return `<tr data-cancelled="${row.cancelled}" data-pass="${row.pass}" data-night="${night&&query.night==='highlight'}">
+   <tbody>${rows.map(({row,night,delay},index)=>{
+    const [state,status]=row.cancelled?['cancelled','운행 중지']:row.shortened?['shortened','구간 단축']:delay?['delayed','지연']:['normal','정상'];
+    return `<tr data-cancelled="${row.cancelled}" data-pass="${row.pass}" data-service-status="${state}" data-night="${night&&query.night==='highlight'}">
      <td><button type="button" data-tt-train="${index}" style="--station-grade:${esc(gradeColor(model,row.train.grade))}" aria-label="${esc(row.train.grade)} ${esc(row.train.no)} 운행 정보">${esc(row.train.no)}</button></td>
      <td>${badge(row.train,gradeLabel(row.train))}</td><td class="station-tt-destination">${esc(row.destination)}</td>
      <td>${timeCell(row.arrivalAt,'arrival')}</td><td>${timeCell(row.departureAt,'departure')}</td>
-     <td><strong class="station-tt-status">${status}</strong></td></tr>`;
+     <td><strong class="station-tt-status"${delay?` title="${delay}분 지연"`:""}>${status}</strong></td></tr>`;
    }).join('')}</tbody></table></div>`:empty('조건에 맞는 열차가 없습니다.');
   results.onclick=event=>{
    const button=event.target.closest('[data-tt-train]');
    if(button)onTrain(rows[+button.dataset.ttTrain].row);
   };
  }
+ form.elements.after.oninput=()=>{afterNow=false;};
+ form.querySelector('.station-tt-now').onclick=()=>{afterNow=true;form.elements.after.value=clockAt(Date.now());toggleFilters(false);draw();};
  form.onsubmit=event=>{event.preventDefault();toggleFilters(false);draw();};
  draw();
 }
