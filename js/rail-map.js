@@ -88,8 +88,13 @@ export function trainGeoPath(model,train){
 function stationRoute(model,from,to,line='',grade=''){
  const network=buildRailNetwork(model),start=stationFor(network,from.stationName||from.name,from.coord),end=stationFor(network,to.stationName||to.name,to.coord);if(!start||!end||start===end)return null;
  const wanted=new Set(String(line).split('·').map(value=>value.trim()).filter(Boolean));
+ const partial=model.data.mainlineMap?.partialRouteVariants?.find(item=>wanted.has(item.line)&&edgeKey(item.from,item.to)===edgeKey(start.name,end.name));
+ if(partial){
+  const parts=partial.from===start.name?partial.geometryParts:[...partial.geometryParts].reverse().map(part=>[...part].reverse());
+  return {parts:parts.map(part=>part.map(([lon,lat])=>({lon,lat}))),preserveEndpoints:true};
+ }
  const variants=[...(model.data.mainlineMap?.routeVariants||[]).filter(item=>item.grade===grade||(!item.grade&&wanted.has(item.line))),...(model.data.mainlineMap?.passThroughVariants||[]).filter(item=>item.grades?.includes(grade))].filter(item=>((cleanName(item.from)===start.name&&cleanName(item.to)===end.name)||(cleanName(item.from)===end.name&&cleanName(item.to)===start.name)));
- if(variants.length){const unique=[...new Map(variants.map(item=>[JSON.stringify(item.geometry),item])).values()];if(unique.length!==1)return null;const item=unique[0],forward=cleanName(item.from)===start.name,geometry=(forward?item.geometry:[...item.geometry].reverse()).map(([lon,lat])=>({lat:+lat,lon:+lon}));return {geometry,line:item.line||item.grade||item.grades?.join('·')||line,confirmed:true,signature:`variant:${item.sourceVersion}:${item.id||item.lineEntityIds?.join(',')||''}`};}
+ if(variants.length){const unique=[...new Map(variants.map(item=>[JSON.stringify(item.geometry),item])).values()];if(unique.length!==1)return null;const item=unique[0],forward=cleanName(item.from)===start.name,geometry=(forward?item.geometry:[...item.geometry].reverse()).map(([lon,lat])=>({lat:+lat,lon:+lon}));return {geometry,line:item.line||item.grade||item.grades?.join('·')||line,confirmed:true,preserveEndpoints:item.preserveEndpoints,signature:`variant:${item.sourceVersion}:${item.id||item.lineEntityIds?.join(',')||''}`};}
  const candidates=[];
  for(const route of model.data.mainlineMap?.routes||[]){const names=route.stations.map(station=>cleanName(station.name)),starts=names.flatMap((name,index)=>name===start.name?[index]:[]),ends=names.flatMap((name,index)=>name===end.name?[index]:[]);for(const a of starts)for(const b of ends){if(a===b)continue;const low=Math.min(a,b),high=Math.max(a,b),kinds=route.representativeKinds||[],raw=route.segments.slice(low,high).map((segment,index)=>route.routeSegments?.[low+index]||segment||(kinds[low+index]==='representative'?route.displaySegments?.[low+index]:null));if(raw.length!==high-low||raw.some(segment=>!segment||segment.length<2))continue;const representative=kinds.slice(low,high).some(kind=>kind==='representative')||route.segments.slice(low,high).some((segment,index)=>!segment&&!route.routeSegments?.[low+index]),confirmed=kinds.slice(low,high).some(kind=>kind==='route-confirmed');let segments=raw.map((segment,index)=>kinds[low+index]==='representative'?representativeGeometry(segment):segment.map(([lon,lat])=>({lat:+lat,lon:+lon})));if(a>b)segments=segments.reverse().map(segment=>[...segment].reverse());let geometry=[];for(const segment of segments){if(geometry.length&&(geometry.at(-1).lon!==segment[0].lon||geometry.at(-1).lat!==segment[0].lat)){if(!representative&&!confirmed){geometry=[];break;}segment[0]=geometry.at(-1);}geometry.push(...(geometry.length?segment.slice(1):segment));}if(geometry.length>1)candidates.push({geometry,line:route.line,span:high-low,representative,confirmed,signature:confirmed?`route-confirmed:${route.id}:${low}:${high}`:representative?`representative:${JSON.stringify(geometry)}`:JSON.stringify((a>b?[...route.segmentSources.slice(low,high)].reverse():route.segmentSources.slice(low,high)))});}}
  const confirmed=candidates.filter(candidate=>candidate.confirmed&&!candidate.representative),basis=confirmed.length?confirmed:candidates,preferred=basis.filter(candidate=>wanted.has(candidate.line)),matching=preferred.length?preferred:basis,minSpan=Math.min(...matching.map(candidate=>candidate.span)),pool=matching.filter(candidate=>candidate.span===minSpan),unique=[...new Map(pool.map(candidate=>[JSON.stringify(candidate.geometry),candidate])).values()];if(unique.length===1)return unique[0];if(candidates.length)return null;return graphStationRoute(model,start,end,wanted);
@@ -132,7 +137,42 @@ export function trainTrackRoute(model,train){
  const shortcuts=[...(model.data.mainlineMap?.passThroughVariants||[]),...(model.data.mainlineMap?.bypassSegments||[])].filter(item=>!item.grades||item.grades.includes(train?.grade)),mapped=[...rawMapped];
  for(const item of shortcuts){const allowed=new Set((Array.isArray(item.via)?item.via:[item.via]).filter(Boolean).map(cleanName));for(let index=0;index<mapped.length-2;index++){const from=mapped[index].station.name,forward=cleanName(item.from)===from,target=forward?cleanName(item.to):cleanName(item.from);if(!forward&&cleanName(item.to)!==from)continue;let end=index+1;while(end<mapped.length&&mapped[end].station.name!==target&&allowed.has(mapped[end].station.name)&&!mapped[end].stop)end++;if(end>index+1&&mapped[end]?.station.name===target)mapped.splice(index+1,end-index-1);}}
  if(mapped.length<2)return {paths:[],missingSegments:Math.max(0,waypoints.length-1),fallbackSegments:0,matched:false,verified:false,waypoints};
- const paths=[],incompleteStations=new Set();let current=[],missingSegments=0,fallbackSegments=0,confirmedSegments=0;for(let index=1;index<mapped.length;index++){const from=mapped[index-1],to=mapped[index],route=isUnconfirmedSegment(model,train,from.name,to.name)?null:stationRoute(model,from,to,train?.line,train?.grade);if(!route){missingSegments++;if(current.length>1)paths.push(current);current=[];continue;}const incomplete=incompleteApproach(model,train?.line,from.name,to.name);if(incomplete)incompleteStations.add(incomplete.station);if(route.representative)fallbackSegments++;if(route.confirmed)confirmedSegments++;const points=route.geometry.map(coord=>({coord,stop:false,name:''}));points[0]={...points[0],stop:from.stop,name:from.name};points.at(-1).stop=to.stop;points.at(-1).name=to.name;const sameStation=current.length&&current.at(-1).name===points[0].name;if(sameStation)points[0].coord=current.at(-1).coord;const joined=sameStation||(current.length&&current.at(-1).coord.lon===points[0].coord.lon&&current.at(-1).coord.lat===points[0].coord.lat);if(current.length&&!joined){paths.push(current);current=[];}current.push(...(current.length?points.slice(1):points));}if(current.length>1)paths.push(current);
+ const paths=[],incompleteStations=new Set();
+ let current=[],keepEndpoint=false,missingSegments=0,fallbackSegments=0,confirmedSegments=0;
+ const finish=()=>{
+  if(current.length>1)paths.push(current);
+  current=[];
+  keepEndpoint=false;
+ };
+ for(let index=1;index<mapped.length;index++){
+  const from=mapped[index-1],to=mapped[index];
+  const route=isUnconfirmedSegment(model,train,from.name,to.name)?null:stationRoute(model,from,to,train?.line,train?.grade);
+  if(!route){missingSegments++;finish();continue;}
+  const incomplete=incompleteApproach(model,train?.line,from.name,to.name);
+  if(incomplete)incompleteStations.add(incomplete.station);
+  if(route.representative)fallbackSegments++;
+  if(route.confirmed)confirmedSegments++;
+  const parts=route.parts||[route.geometry];
+  for(const [partIndex,part] of parts.entries()){
+   if(partIndex>0){missingSegments++;finish();}
+   const points=part.map(coord=>({coord,stop:false,name:''}));
+   if(partIndex===0)Object.assign(points[0],{stop:from.stop,name:from.name});
+   if(partIndex===parts.length-1)Object.assign(points.at(-1),{stop:to.stop,name:to.name});
+   const last=current.at(-1),first=points[0];
+   const sameCoord=last?.coord.lon===first.coord.lon&&last?.coord.lat===first.coord.lat;
+   if(last&&!sameCoord){
+    if(last.name===first.name&&!keepEndpoint&&!route.preserveEndpoints)first.coord=last.coord;
+    else {
+     if(keepEndpoint||route.preserveEndpoints)missingSegments++;
+     finish();
+    }
+   }
+   current.push(...(current.length?points.slice(1):points));
+   keepEndpoint=Boolean(route.preserveEndpoints);
+  }
+ }
+ finish();
+
  const smoothedPaths=paths.map(smoothStationApproaches);return {paths:smoothedPaths,missingSegments,fallbackSegments,confirmedSegments,incompleteStations:[...incompleteStations],matched:paths.length>0&&missingSegments===0&&!incompleteStations.size,verified:paths.length>0&&missingSegments===0&&fallbackSegments===0&&!incompleteStations.size,waypoints};
 }
 

@@ -97,7 +97,7 @@ test('both apps consume the original files and one shared railway domain',()=>{
   assert.ok(context.RailData.incident);
   assert.ok(sharedFiles().includes('data/nimbi_mainline_map.js'));
   assert.ok(sharedFiles().includes('data/nimbi_latest_map.js'));
-  assert.ok(fs.statSync(path.join(sourceRoot,'data/nimbi_mainline_map.js')).size<290*1024);
+  assert.ok(fs.statSync(path.join(sourceRoot,'data/nimbi_mainline_map.js')).size<292*1024);
   assert.ok(sharedFiles().reduce((bytes,file)=>bytes+fs.statSync(path.join(sourceRoot,file)).size,0)<6*1024*1024);
   const network=buildRailNetwork(model);assert.equal(network.source.kind,'nimby-map-lines-exact-topology');assert.equal(network.source.mainlineOnly,false);assert.equal(network.source.routeSelectionMainlineOnly,true);assert.equal(network.source.routeCount,56);assert.equal(network.source.rawTrackCount,12980);assert.equal(network.source.exactTrackGeometry,true);assert.equal(network.source.syntheticEdgeCount,0);assert.equal(network.source.verifiedTopologyLinkCount,8);assert.equal(network.source.verifiedBypassCount,2);assert.equal(network.source.passThroughVariantCount,1);assert.equal(network.source.verifiedSegments,176);assert.equal(network.source.routeConfirmedSegments,28);assert.equal(network.source.representativeSegments,271);assert.equal(network.geometry.length,12980);assert.equal(network.topologyGeometry.length,8);assert.equal(network.renderGeometry.length,12991);
   assert.ok(context.RailData.mainlineMap.routes.every(route=>!/(도시철도|광주1호선|서울[1-9]호선)/.test(route.line)));
@@ -136,6 +136,19 @@ test('both apps consume the original files and one shared railway domain',()=>{
   assert.deepEqual(mokpoRoute.incompleteStations,['목포']);
   assert.equal(mokpoRoute.verified,false);
   assert.equal(snapshotTrackCoordinate(model,mokpoTrain,snapshot('목포','남악')),null);
+  const sejongRoute=trainTrackRoute(model,trainByNumber('481'));
+  assert.ok(has(routePoints('481'),127.392842,36.469222));
+  assert.ok(has(routePoints('481'),127.410478,36.348547));
+  assert.ok(!has(routePoints('481'),127.312966,36.394473));
+  assert.ok(!has(routePoints('481'),127.462049,36.330288));
+  assert.ok(sejongRoute.paths.some(path=>path.at(-1).coord.lon===127.424365));
+  assert.ok(sejongRoute.paths.some(path=>path[0].coord.lon===127.424627));
+  assert.equal(snapshotTrackCoordinate(model,trainByNumber('481'),snapshot('세종','서대전')),null);
+  for(const number of ['1166','1165']){
+   const points=routePoints(number);
+   assert.ok(has(points,127.493708,34.951402),number);
+   assert.ok(!has(points,127.49119,34.945138),number);
+  }
   const winePosition=snapshotTrackCoordinate(model,trainByNumber('1396'),snapshot('판암','대전'));
   assert.ok(winePosition.lat<36.323&&winePosition.lon>127.438&&winePosition.lon<127.45);
   assert.ok(snapshotTrackCoordinate(model,trainByNumber('1311'),snapshot('대전','옥천')).lat>36.326);
@@ -169,9 +182,16 @@ test('both apps consume the original files and one shared railway domain',()=>{
   const distance=(a,b)=>Math.hypot((a.lon-b.lon)*88,(a.lat-b.lat)*111);
   for(const train of model.trains){
    const route=trainTrackRoute(model,train);
-   assert.equal(route.paths.length,1,train.no);
-   assert.equal(route.missingSegments,0,train.no);
-   const path=route.paths[0];
+   const uses=(line,a,b)=>train.line.split('·').includes(line)&&train.stops.some((stop,i)=>
+    (stop.s===a&&train.stops[i+1]?.s===b)||(stop.s===b&&train.stops[i+1]?.s===a));
+   const adjusted=uses('경부고속선','세종','서대전')||uses('전라선','북순천','순천');
+   if(adjusted){
+    assert.ok(route.paths.length>1&&route.missingSegments>0,train.no);
+   }else {
+    assert.equal(route.paths.length,1,train.no);
+    assert.equal(route.missingSegments,0,train.no);
+   }
+   for(const path of route.paths){
    for(const [line,from,to,required,excluded] of restoredCorridors){
     if(!train.line.split('·').includes(line))continue;
     const a=path.findIndex(point=>point.name===from),b=path.findIndex(point=>point.name===to);
@@ -186,6 +206,7 @@ test('both apps consume the original files and one shared railway domain',()=>{
     const incoming=distance(path[index-1].coord,path[index].coord),outgoing=distance(path[index].coord,path[index+1].coord),gap=distance(path[index-1].coord,path[index+1].coord);
     assert.ok(incoming>.8||outgoing>.8||gap>.3||incoming+outgoing<gap*2+.05,`${train.no} ${path[index].name} 역 진입 왕복`);
    }
+  }
   }
   for(const [line,directions] of coverage)assert.equal(directions.size,2,line);
   const html=fs.readFileSync(path.join(sourceRoot,'index.html'),'utf8');

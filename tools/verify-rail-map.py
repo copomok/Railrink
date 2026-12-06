@@ -101,6 +101,13 @@ with tempfile.TemporaryDirectory(prefix='rail-map-') as directory:
     assert page.locator(f'[data-map-station="{name}"]').count()==1
     assert page.locator(f'[data-map-station="{name}"].rail-route-stop').count()==1
    page.screenshot(path=str(out/'04-mokpo-stops.png'))
+   for number,station,artifact in [('481','서대전','05-sejong-approach.png'),('1166','순천','06-suncheon-approach.png')]:
+    map_search(number)
+    page.wait_for_function("number=>document.querySelector('.rail-sheet-primary h3')?.textContent.includes(number)",arg=number)
+    map_search(station)
+    page.locator(f'[data-map-station="{station}"]').wait_for()
+    assert page.locator('.rail-selected-path').count() >= 2
+    page.screenshot(path=str(out/artifact))
    while page.locator('#rail-train-sheet').get_attribute('data-level')!='compact':page.locator('[data-sheet-level]').click()
    page.screenshot(path=str(out/'01-fullscreen-train-map.png'),full_page=False)
    page.locator('.rail-live-header a[href="#settings-map"]').click();page.wait_for_selector('#settings-map-form');page.locator('[name="background"]').uncheck(force=True);page.locator('#settings-map-form [type="submit"]').click()
