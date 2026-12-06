@@ -360,9 +360,9 @@ function mountTimetable({content,model,station,records,defaults,onStation,onTrai
     if(!next)return `<div class="station-tt-next" data-next-direction="${dir}">${directionLabel}<small>예정 열차 없음</small></div>`;
     const kind=next.row.departureAt===null?'도착':'출발';
     return `<button type="button" class="station-tt-next" data-next-direction="${dir}" data-next-index="${index}">${directionLabel}
+     <span class="station-tt-next-details"><span class="station-tt-next-badges">${badge(next.row.train,next.row.train.no)} ${badge(next.row.train,gradeLabel(next.row.train))}</span>
      <strong>${esc(next.row.destination)}행</strong>
-     <span class="station-tt-next-badges">${badge(next.row.train,next.row.train.no)} ${badge(next.row.train,gradeLabel(next.row.train))}</span>
-     <span class="station-tt-next-time"><time>${clock(next.expected)}</time><small>${next.nextDay?'다음 운행일 ':''}${kind}</small></span></button>`;
+     <span class="station-tt-next-time"><time>${clock(next.expected)}</time><small>${kind}</small>${next.nextDay?'<small class="station-tt-next-day">다음 운행일</small>':''}</span></span></button>`;
    }).join('')}</div>
   </section>
   <form class="station-tt-search">
