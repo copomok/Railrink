@@ -97,9 +97,9 @@ test('both apps consume the original files and one shared railway domain',()=>{
   assert.ok(context.RailData.incident);
   assert.ok(sharedFiles().includes('data/nimbi_mainline_map.js'));
   assert.ok(sharedFiles().includes('data/nimbi_latest_map.js'));
-  assert.ok(fs.statSync(path.join(sourceRoot,'data/nimbi_mainline_map.js')).size<288*1024);
+  assert.ok(fs.statSync(path.join(sourceRoot,'data/nimbi_mainline_map.js')).size<290*1024);
   assert.ok(sharedFiles().reduce((bytes,file)=>bytes+fs.statSync(path.join(sourceRoot,file)).size,0)<6*1024*1024);
-  const network=buildRailNetwork(model);assert.equal(network.source.kind,'nimby-map-lines-exact-topology');assert.equal(network.source.mainlineOnly,false);assert.equal(network.source.routeSelectionMainlineOnly,true);assert.equal(network.source.routeCount,56);assert.equal(network.source.rawTrackCount,12980);assert.equal(network.source.exactTrackGeometry,true);assert.equal(network.source.syntheticEdgeCount,0);assert.equal(network.source.verifiedTopologyLinkCount,8);assert.equal(network.source.verifiedBypassCount,2);assert.equal(network.source.passThroughVariantCount,1);assert.equal(network.source.verifiedSegments,176);assert.equal(network.source.routeConfirmedSegments,28);assert.equal(network.source.representativeSegments,271);assert.equal(network.geometry.length,12980);assert.equal(network.topologyGeometry.length,8);assert.equal(network.renderGeometry.length,12988);
+  const network=buildRailNetwork(model);assert.equal(network.source.kind,'nimby-map-lines-exact-topology');assert.equal(network.source.mainlineOnly,false);assert.equal(network.source.routeSelectionMainlineOnly,true);assert.equal(network.source.routeCount,56);assert.equal(network.source.rawTrackCount,12980);assert.equal(network.source.exactTrackGeometry,true);assert.equal(network.source.syntheticEdgeCount,0);assert.equal(network.source.verifiedTopologyLinkCount,8);assert.equal(network.source.verifiedBypassCount,2);assert.equal(network.source.passThroughVariantCount,1);assert.equal(network.source.verifiedSegments,176);assert.equal(network.source.routeConfirmedSegments,28);assert.equal(network.source.representativeSegments,271);assert.equal(network.geometry.length,12980);assert.equal(network.topologyGeometry.length,8);assert.equal(network.renderGeometry.length,12991);
   assert.ok(context.RailData.mainlineMap.routes.every(route=>!/(도시철도|광주1호선|서울[1-9]호선)/.test(route.line)));
   for(const number of ['2038','8039','1142','1198']){const train=model.trains.find(item=>String(item.no)===number),route=trainTrackRoute(model,train);assert.equal(route.paths.length,1,number);assert.equal(route.missingSegments,0,number);assert.ok(route.fallbackSegments>0,number);assert.equal(route.verified,false,number);}
   const busanExpress=model.trains.find(train=>['KTX','KTX-산천','SRT'].some(grade=>String(train.grade).startsWith(grade))&&train.stops.some((stop,index)=>stop.s==='청도'&&train.stops[index+1]?.s==='부산'));assert.ok(busanExpress,'청도-부산 고속열차가 필요합니다.');const busanRoute=trainTrackRoute(model,busanExpress),points=busanRoute.paths[0],cheongdo=points.findIndex(point=>point.name==='청도'),busan=points.findIndex((point,index)=>index>cheongdo&&point.name==='부산'),highSpeed=points.slice(cheongdo,busan+1).map(point=>point.coord);assert.ok(highSpeed.some(point=>Math.abs(point.lon-129.006082)<1e-6&&Math.abs(point.lat-35.395952)<1e-6));assert.ok(!highSpeed.some(point=>point.lon<128.85&&point.lat>35.47&&point.lat<35.53),'청도-부산 고속열차가 밀양 정차축을 사용합니다.');
@@ -121,6 +121,21 @@ test('both apps consume the original files and one shared railway domain',()=>{
    {s:to,coord:context.RailData.coordinate(to),arrTime:1000}
   ]});
   const trainByNumber=no=>model.trains.find(train=>String(train.no)===no);
+  const displayPoints=network.renderGeometry.flat().map(([lon,lat])=>({lon,lat}));
+  const originalPoints=network.geometry.flat().map(([lon,lat])=>({lon,lat}));
+  for(const [number,routePoint,recoveredPoint] of [
+   ['4416',[126.814447,37.626409],[126.814447,37.626409]],
+   ['813',[126.604599,35.111666],[126.587504,35.111626]]
+  ]){
+   assert.ok(has(routePoints(number),...routePoint),number);
+   assert.ok(has(displayPoints,...recoveredPoint),number);
+   assert.ok(!has(originalPoints,...recoveredPoint),number);
+  }
+  const mokpoTrain=trainByNumber('1277'),mokpoRoute=trainTrackRoute(model,mokpoTrain);
+  assert.ok(has(routePoints('1277'),126.394246,34.803397));
+  assert.deepEqual(mokpoRoute.incompleteStations,['목포']);
+  assert.equal(mokpoRoute.verified,false);
+  assert.equal(snapshotTrackCoordinate(model,mokpoTrain,snapshot('목포','남악')),null);
   const winePosition=snapshotTrackCoordinate(model,trainByNumber('1396'),snapshot('판암','대전'));
   assert.ok(winePosition.lat<36.323&&winePosition.lon>127.438&&winePosition.lon<127.45);
   assert.ok(snapshotTrackCoordinate(model,trainByNumber('1311'),snapshot('대전','옥천')).lat>36.326);
