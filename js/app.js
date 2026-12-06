@@ -420,7 +420,11 @@ function stationPage(route){
    q={...queryFromSettings(settingsStore.get(),model,kstDate()),from:record.name,to:q?.to===record.name?'':q?.to||''};
    homeTab='booking';go('search');
   },
-  onTrain:row=>openTrainMap(row.train,trainRunQuery(model,row.train,row.serviceDate))
+  onTrain:row=>{
+   const query=trainRunQuery(model,row.train,row.serviceDate);
+   if(route==='station-timetable'&&query)openOperationSheet(row.train,query);
+   else openTrainMap(row.train,query);
+  }
  });
 }
 function trainMapPage(){

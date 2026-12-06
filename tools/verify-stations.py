@@ -61,8 +61,44 @@ with tempfile.TemporaryDirectory(prefix='rail-stations-') as directory:
             assert 'ARRIVALS' in page.locator('.stn-board-head').inner_text()
             page.keyboard.press('Escape')
             page.locator('.station-tabs [href="#station-timetable"]').click()
-            page.get_by_role('heading', name='서대전역 시간표', exact=True).wait_for()
-            assert page.locator('[data-schedule-train]').count() > 12
+            page.get_by_role('heading', name='🏢 서대전 시간표', exact=True).wait_for()
+            assert page.locator('.station-profile').count() == 0
+            assert page.locator('[data-tt-train]').count() > 12
+            page.clock.set_fixed_time(datetime.datetime(2026, 12, 5, 1, 30, tzinfo=datetime.timezone.utc))
+            page.locator('[name=station]').fill('회인')
+            page.locator('.station-tt-submit').click()
+            cancelled = page.locator('tr[data-cancelled=true]').filter(has_text='1245')
+            assert cancelled.locator('.station-tt-status').inner_text() == '운행 중지'
+            assert cancelled.evaluate("(el) => getComputedStyle(el).backgroundColor") != 'rgba(0, 0, 0, 0)'
+            page.clock.set_fixed_time(datetime.datetime(2026, 12, 6, 2, 34, tzinfo=datetime.timezone.utc))
+            page.locator('[name=station]').fill('서대전')
+            page.locator('#station-tt-toggle').click()
+            page.locator('[name=dir]').select_option('down')
+            page.locator('[name=after]').fill('12:00')
+            page.locator('.station-tt-submit').click()
+            assert page.locator('tbody tr').count() > 0
+            page.locator('#station-tt-next').click()
+            assert page.locator('.station-tt-highlight').count() == 1
+            for width in (320, 390, 480, 1280):
+                page.set_viewport_size({'width': width, 'height': 844})
+                assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'), width
+            page.set_viewport_size({'width': 390, 'height': 844})
+            page.screenshot(path=artifacts / '03-timetable.png')
+            page.locator('.station-tabs [href="#stations"]').click()
+            page.locator('#station-lookup').fill('서울')
+            page.locator('[data-directory-station="서울"]').click()
+            page.locator('#station-upcoming').click()
+            for platform in page.locator('[data-platform]').all():
+                platform.click()
+                if page.locator('.station-extra-toggle').count():
+                    break
+            extra = page.locator('#station-extra-rows')
+            toggle = page.locator('.station-extra-toggle')
+            assert extra.count() == 1 and not extra.is_visible()
+            toggle.click()
+            assert extra.is_visible() and toggle.get_attribute('aria-expanded') == 'true'
+            toggle.click()
+            assert not extra.is_visible() and toggle.get_attribute('aria-expanded') == 'false'
             page.locator('.station-tabs [href="#stations-nearby"]').click()
             page.locator('#station-locate').click()
             assert page.locator('[data-directory-station]').first.inner_text().startswith('서대전')
