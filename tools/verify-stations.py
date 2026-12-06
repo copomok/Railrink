@@ -30,6 +30,9 @@ with tempfile.TemporaryDirectory(prefix='rail-stations-') as directory:
             page.on('pageerror', lambda error: errors.append(str(error)))
             page.clock.install(time=datetime.datetime(2026, 12, 6, 2, 34, tzinfo=datetime.timezone.utc))
             page.add_init_script("localStorage.setItem('raillink.settings.v1', JSON.stringify({appearance:{theme:'dark'}}))")
+            page.route('https://nominatim.openstreetmap.org/reverse?*', lambda route: route.fulfill(json={
+                'address': {'state': '대전광역시', 'city_district': '중구', 'suburb': '오류동', 'road': '오류로'}
+            }))
             page.goto(f'http://127.0.0.1:{port}/Railrink/#home')
             page.wait_for_selector('#search-form')
             assert page.locator('html').get_attribute('data-theme') == 'dark'
@@ -37,8 +40,9 @@ with tempfile.TemporaryDirectory(prefix='rail-stations-') as directory:
             page.locator('#station-lookup').fill('ㅅㄷㅈ')
             page.locator('[data-directory-station="서대전"]').click()
             page.wait_for_selector('#station-open-board')
+            page.get_by_text('📍 대전광역시 중구 오류동 오류로', exact=True).wait_for()
             assert page.locator('[data-platform]:not([data-platform=all])').count() > 1
-            page.locator('#station-upcoming').uncheck()
+            page.locator('#station-upcoming').click()
             assert page.locator('[data-schedule-train]').count() > 0
             for width in (320, 390, 480, 1280):
                 page.set_viewport_size({'width': width, 'height': 844})
@@ -46,18 +50,18 @@ with tempfile.TemporaryDirectory(prefix='rail-stations-') as directory:
             page.set_viewport_size({'width': 390, 'height': 844})
             page.screenshot(path=artifacts / '01-detail.png')
             page.locator('#station-open-board').click()
-            assert 'DEPARTURES' in page.locator('.station-board-heading').inner_text()
-            assert page.locator('.station-board-table tbody td:nth-child(3)').count() > 0
+            assert 'DEPARTURES' in page.locator('.stn-board-head').inner_text()
+            assert page.locator('.stn-board-row .sb-plat').count() > 0
             for width in (320, 390, 480, 1280):
                 page.set_viewport_size({'width': width, 'height': 844})
                 assert page.locator('#dialog').evaluate('(el) => el.scrollWidth <= el.clientWidth'), width
             page.set_viewport_size({'width': 390, 'height': 844})
             page.screenshot(path=artifacts / '02-departures.png')
             page.locator('[data-board-kind=arrival]').click()
-            assert 'ARRIVALS' in page.locator('.station-board-heading').inner_text()
+            assert 'ARRIVALS' in page.locator('.stn-board-head').inner_text()
             page.keyboard.press('Escape')
             page.locator('.station-tabs [href="#station-timetable"]').click()
-            assert page.locator('#station-content h2').inner_text() == '서대전역 시간표'
+            page.get_by_role('heading', name='서대전역 시간표', exact=True).wait_for()
             assert page.locator('[data-schedule-train]').count() > 12
             page.locator('.station-tabs [href="#stations-nearby"]').click()
             page.locator('#station-locate').click()
