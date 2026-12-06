@@ -220,7 +220,7 @@ const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<
 const lineColor=name=>{let hash=0;for(const char of String(name))hash=(hash*31+char.codePointAt(0))|0;return `hsl(${Math.abs(hash)%360} 62% 46%)`;};
 
 export function mountRailMap(host,options){
- let state={center:options.center||{lat:36.1,lon:127.8},zoom:Math.max(5,Math.min(12,Math.round(options.zoom||6))),network:options.network,paths:options.paths||[],markers:options.markers||[],settings:{tracks:true,stationNames:true,background:true,...options.settings}};
+ let state={center:options.center||{lat:36.1,lon:127.8},zoom:Math.max(5,Math.min(12,Math.round(options.zoom||6))),network:options.network,paths:options.paths||[],selectedStops:options.selectedStops||[],selectedColor:options.selectedColor,markers:options.markers||[],settings:{tracks:true,stationNames:true,background:true,...options.settings}};
  host.classList.add('rail-map-engine');host.innerHTML='<div class="rail-map-tiles" aria-hidden="true"></div><svg class="rail-map-overlay" role="group" aria-label="NIMBIRAIL 철도 지도"></svg><div class="rail-map-controls"><button type="button" data-map-zoom="in" aria-label="지도 확대">＋</button><button type="button" data-map-zoom="out" aria-label="지도 축소">−</button><button type="button" data-map-home aria-label="전국 보기">⌾</button></div><span class="rail-map-scale"></span><a class="rail-map-attribution" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>';
  const tiles=host.querySelector('.rail-map-tiles'),svg=host.querySelector('.rail-map-overlay'),scale=host.querySelector('.rail-map-scale');
  tiles.addEventListener('error',event=>{if(event.target instanceof HTMLImageElement)event.target.remove();},true);
@@ -246,17 +246,41 @@ export function mountRailMap(host,options){
   tiles.hidden=!state.settings.background;
   host.querySelector('.rail-map-attribution').hidden=!state.settings.background;
 
-  const visible=point=>point.x>-30&&point.y>-30&&point.x<width+30&&point.y<height+30,parts=[],routeStops=[],labelCells=new Set(),labelCell=point=>`${Math.floor(point.x/88)},${Math.floor(point.y/34)}`;
+  const visible=point=>point.x>-30&&point.y>-30&&point.x<width+30&&point.y<height+30,parts=[],labelCells=new Set(),labelCell=point=>`${Math.floor(point.x/88)},${Math.floor(point.y/34)}`;
   if(state.settings.tracks&&state.network.geometry?.length){const commands=[];for(const path of geometry()){if(path.length<2)continue;let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;for(const point of path){const x=point.x*worldScale-center.x+width/2,y=point.y*worldScale-center.y+height/2;minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);}if(maxX<-30||minX>width+30||maxY<-30||minY>height+30)continue;commands.push(path.map((point,index)=>`${index?'L':'M'}${(point.x*worldScale-center.x+width/2).toFixed(1)} ${(point.y*worldScale-center.y+height/2).toFixed(1)}`).join(''));}if(commands.length)parts.push(`<path class="rail-source-track" d="${commands.join('')}"><title>NIMBY Rails 원본 일반철도 노선도</title></path>`);}
   else if(state.settings.tracks)for(const edge of state.network.edges){const a=screen(edge.a.coord,center,width,height),b=screen(edge.b.coord,center,width,height);if(!visible(a)&&!visible(b)&&((a.x<0&&b.x<0)||(a.x>width&&b.x>width)||(a.y<0&&b.y<0)||(a.y>height&&b.y>height)))continue;const primary=[...edge.lines][0];parts.push(`<line class="rail-network-edge" x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}" style="--line-color:${lineColor(primary)}"><title>${escapeHtml([...edge.lines].join(' · '))}</title></line>`);}
-  for(const path of state.paths){const points=path.points.map(point=>screen(point.coord,center,width,height));if(points.length<2)continue;const color=escapeHtml(path.color||'#176cf4');parts.push(`<polyline class="rail-selected-path" points="${points.map(p=>`${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}" style="--train-color:${color}"></polyline>`);const stops=path.points.map((point,index)=>({point,screen:points[index]})).filter(item=>item.point.stop),labelEvery=Math.max(1,Math.ceil(stops.length/8));stops.forEach((item,index)=>{const show=index===0||index===stops.length-1||index%labelEvery===0;if(!visible(item.screen))return;if(show)labelCells.add(labelCell(item.screen));routeStops.push(`<g class="rail-route-stop" style="--train-color:${color}"><circle cx="${item.screen.x.toFixed(1)}" cy="${item.screen.y.toFixed(1)}" r="${show?5:3}"></circle>${show?`<text x="${(item.screen.x+8).toFixed(1)}" y="${(item.screen.y-7).toFixed(1)}">${escapeHtml(item.point.name)}</text>`:''}</g>`);});}
+  const color=escapeHtml(state.selectedColor||'#176cf4');
+  for(const path of state.paths){
+   if(path.length<2)continue;
+   const points=path.map(point=>screen(point.coord,center,width,height));
+   parts.push(`<polyline class="rail-selected-path" points="${points.map(p=>`${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}" style="--train-color:${color}"></polyline>`);
+  }
   if(state.closure){
    const [a,b]=state.closure.endpoints.map(coord=>screen(coord,center,width,height));
    parts.push(`<line class="rail-incident-closure" x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}" aria-label="${escapeHtml(state.closure.label)}"><title>${escapeHtml(state.closure.label)}</title></line>`);
   }
-  parts.push(...routeStops);
+  // Running geometry can end at a track anchor offset from the station center.
+  // Selected stops decorate the existing station marker at its own coordinates.
+  const stops=new Map(),labelEvery=Math.max(1,Math.ceil(state.selectedStops.length/8));
+  state.selectedStops.forEach((waypoint,index)=>{
+   const station=state.network.stationByName.get(waypoint.stationName);
+   if(!station)return;
+   const label=index===0||index===state.selectedStops.length-1||index%labelEvery===0;
+   stops.set(station.name,label||stops.get(station.name)||false);
+   const point=screen(station.coord,center,width,height);
+   if(label&&visible(point))labelCells.add(labelCell(point));
+  });
   const stationThreshold=state.zoom<=6?100:state.zoom<8?120:state.zoom<9?60:state.zoom<10?20:state.zoom<11?5:0;
-  for(const station of state.network.stations){if(station.mapOnly)continue;const p=screen(station.coord,center,width,height);if(!visible(p)||(!station.stopping&&state.zoom<9))continue;const major=station.stopping&&(stationThreshold===0||station.services>=stationThreshold);if(!major&&state.zoom<9)continue;const cell=labelCell(p),showName=state.settings.stationNames&&(major||state.zoom>=11)&&!labelCells.has(cell);if(showName)labelCells.add(cell);parts.push(`<g class="rail-station${major?' major':''}" data-map-station="${escapeHtml(station.name)}" tabindex="0" role="button" aria-label="${escapeHtml(station.name)}역 정보"><circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${major?5:3}"></circle>${showName?`<text x="${(p.x+8).toFixed(1)}" y="${(p.y-7).toFixed(1)}">${escapeHtml(station.name)}</text>`:''}<title>${escapeHtml(station.name)}역</title></g>`);}
+  for(const station of state.network.stations){
+   const selected=stops.has(station.name),p=screen(station.coord,center,width,height);
+   if(!visible(p)||(!selected&&(station.mapOnly||(!station.stopping&&state.zoom<9))))continue;
+   const major=station.stopping&&(stationThreshold===0||station.services>=stationThreshold);
+   if(!selected&&!major&&state.zoom<9)continue;
+   const cell=labelCell(p);
+   const showName=stops.get(station.name)||(state.settings.stationNames&&(major||state.zoom>=11)&&!labelCells.has(cell));
+   if(showName)labelCells.add(cell);
+   parts.push(`<g class="rail-station${major?' major':''}${selected?' rail-route-stop':''}"${selected?` style="--train-color:${color}"`:''} data-map-station="${escapeHtml(station.name)}" tabindex="0" role="button" aria-label="${escapeHtml(station.name)}역 정보"><circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${major||showName&&selected?5:3}"></circle>${showName?`<text x="${(p.x+8).toFixed(1)}" y="${(p.y-7).toFixed(1)}">${escapeHtml(station.name)}</text>`:''}<title>${escapeHtml(station.name)}역</title></g>`);
+  }
   for(const marker of [...state.markers.filter(item=>!item.selected),...state.markers.filter(item=>item.selected)]){
    const p=screen(marker.coord,center,width,height);if(!visible(p))continue;
    const heading=marker.coord.heading,indicator=Number.isFinite(heading)

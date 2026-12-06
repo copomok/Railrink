@@ -74,6 +74,33 @@ with tempfile.TemporaryDirectory(prefix='rail-map-') as directory:
     assert '시간표 기준 예상 위치' in page.locator('#rail-train-sheet').text_content()
     expected_missing='0'
     assert f'{expected_missing}개 구간 확인 불가' in page.locator('#rail-train-sheet').text_content()
+   def map_search(text):
+    page.locator('[data-map-search-toggle]').click()
+    page.locator('#rail-map-search input').fill(text)
+    page.locator('#rail-map-search [type=submit]').click()
+   page.reload()
+   page.wait_for_selector('.rail-source-track',timeout=60000)
+   def station_centers():
+    return page.locator('[data-map-station]').evaluate_all("""nodes=>Object.fromEntries(nodes
+     .filter(node=>['목포','남악','일로'].includes(node.dataset.mapStation)).map(node=>{
+      const circle=node.querySelector('circle');
+      return [node.dataset.mapStation,[circle.getAttribute('cx'),circle.getAttribute('cy')]];
+     }))""")
+   map_search('남악')
+   page.wait_for_function("document.querySelector('#rail-map-canvas').dataset.zoom==='10.000'")
+   center=canvas_locator.get_attribute('data-center')
+   centers=station_centers()
+   assert set(centers)=={'목포','남악','일로'},centers
+   map_search('1921')
+   page.wait_for_function("document.querySelector('.rail-sheet-primary h3')?.textContent.includes('1921')")
+   map_search('남악')
+   page.wait_for_function("document.querySelector('#rail-map-canvas').dataset.zoom==='10.000'")
+   page.wait_for_function("center=>document.querySelector('#rail-map-canvas').dataset.center===center",arg=center)
+   assert station_centers()==centers
+   for name in centers:
+    assert page.locator(f'[data-map-station="{name}"]').count()==1
+    assert page.locator(f'[data-map-station="{name}"].rail-route-stop').count()==1
+   page.screenshot(path=str(out/'04-mokpo-stops.png'))
    while page.locator('#rail-train-sheet').get_attribute('data-level')!='compact':page.locator('[data-sheet-level]').click()
    page.screenshot(path=str(out/'01-fullscreen-train-map.png'),full_page=False)
    page.locator('.rail-live-header a[href="#settings-map"]').click();page.wait_for_selector('#settings-map-form');page.locator('[name="background"]').uncheck(force=True);page.locator('#settings-map-form [type="submit"]').click()
