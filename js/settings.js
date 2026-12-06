@@ -1,3 +1,4 @@
+import {stationTimetablePreferences} from './station-timetable-filters.js';
 import {searchConditionValues} from './search-conditions.js';
 import {dateAt} from './railway-time.js';
 
@@ -6,6 +7,7 @@ export const SETTINGS_VERSION=1;
 
 export const defaultSettings=()=>({
  version:SETTINGS_VERSION,
+ stationTimetable:stationTimetablePreferences(),
  search:{fromStationId:'',toStationId:'',timeMode:'current',fixedTime:'08:00',pax:1,cls:'general',family:'all',routeMode:'both',routeOrder:'direct',sort:'departure',showSoldOut:true,hideDeparted:true,...searchConditionValues()},
  seat:{position:'none',direction:'none',adjacent:true,allowAlternative:true},
  transfer:{include:true,directFirst:true,minWait:15,maxWait:60,riskAlerts:true},
@@ -28,6 +30,7 @@ export function sanitizeSettings(value,model){
  const trainGrades=new Set((model.trains||model.data.trains||[]).map(train=>train.grade));
  return {
   version:SETTINGS_VERSION,
+  stationTimetable:stationTimetablePreferences(v.stationTimetable),
   search:{
    fromStationId:stationId(search.fromStationId,model),toStationId:stationId(search.toStationId,model),
    timeMode:oneOf(search.timeMode,['current','fixed','any'],d.search.timeMode),fixedTime:/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(search.fixedTime||'')?search.fixedTime:d.search.fixedTime,

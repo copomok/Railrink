@@ -1,3 +1,4 @@
+import {stationTimetableChoices,stationTimetablePreferences} from './station-timetable-filters.js';
 import {matchesFamily,trainFamilies,trainFamily} from './train-families.js';
 import {matchesStation} from './journey.js';
 import {closestStations} from './station-picker.js';
@@ -181,7 +182,7 @@ function bindStationSearch(form,records,onChoose,esc){
  return input;
 }
 
-export function mountStationPage({host,route,model,station,records,onStation,onTimetableStation,onMap,onBook,onTrain,showDialog,dialog,esc}){
+export function mountStationPage({host,route,model,station,records,timetableDefaults,onStation,onTimetableStation,onMap,onBook,onTrain,showDialog,dialog,esc}){
  const current=host.ownerDocument;
  const find=id=>current.getElementById(id);
  host.innerHTML=`<section class="stations-page"><nav class="station-tabs" aria-label="역 메뉴">${tabs.map(([id,symbol,label])=>`<a href="#${id}" ${id===route?'aria-current="page"':''}>${glyph(symbol)}${label}</a>`).join('')}</nav><div id="station-content"></div></section>`;
@@ -220,7 +221,7 @@ export function mountStationPage({host,route,model,station,records,onStation,onT
   };
   return;
  }
- if(route==='station-timetable'){mountTimetable({content,model,station,records,onStation:onTimetableStation,onTrain,esc});return;}
+ if(route==='station-timetable'){mountTimetable({content,model,station,records,defaults:timetableDefaults,onStation:onTimetableStation,onTrain,esc});return;}
  if(!station){content.innerHTML=stationSearchView(null,esc)+empty('역을 검색해 주세요.');bindStationSearch(content.querySelector('form'),records,onStation,esc);return;}
  const now=new Date(),rows=stationEntries(model,station.name,now);
  const platforms=[...new Set(rows.map(row=>row.platform).filter(platform=>platform!==null))].sort((a,b)=>String(a).localeCompare(String(b),'ko',{numeric:true}));
@@ -312,15 +313,9 @@ export function mountStationPage({host,route,model,station,records,onStation,onT
  draw();
 }
 
-function mountTimetable({content,model,station,records,onStation,onTrain,esc}){
- const filters=[
-  ['dir','방향',[['all','전체'],['down','하행'],['up','상행']]],
-  ['pass','통과 열차',[['all','포함'],['stop','정차만']]],
-  ['grade','등급',trainFamilies],
-  ['line','노선',[['all','전체'],...['경부선','경부고속선','호남선','전라선','경전선','중앙선','동해선','강릉선','중부내륙선'].map(value=>[value,value])]],
-  ['terminal','당역 종착',[['all','포함'],['exclude','제외']]],
-  ['night','심야 열차',[['all','전체'],['only','심야만'],['highlight','하이라이트']]]
- ];
+function mountTimetable({content,model,station,records,defaults,onStation,onTrain,esc}){
+ const filters=stationTimetableChoices.filter(([key])=>key!=='kind'&&key!=='timeMode');
+ const initial=stationTimetablePreferences(defaults);
  const clock=value=>value===null||value===undefined?'–':clockAt(value);
  const now=new Date();
  const events=station?stationEntries(model,station.name,now,true).map(row=>{
@@ -357,21 +352,24 @@ function mountTimetable({content,model,station,records,onStation,onTrain,esc}){
    </button><button type="button" id="station-tt-favorite" ${model.stations.includes(station.name)?'':'hidden'}>${iconStar}<span>즐겨찾기</span></button>
   </section>
   <p id="station-tt-feedback" role="status" hidden></p>
-  <div class="station-tt-next-group" aria-label="방향별 다음 열차">${directions.map((dir,index)=>{
-   const next=nextTrains[index],label=dir==='up'?'상행':'하행';
-   const title=`<span class="station-tt-next-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l8 8-8 8zM12 4l8 8-8 8z"/></svg><span>${label}<br>다음 열차</span></span>`;
-   if(!next)return `<div class="station-tt-next station-tt-next-empty" data-next-direction="${dir}">${title}<span>예정 열차 없음</span></div>`;
-   const kind=next.row.departureAt===null?'도착':'출발';
-   return `<button type="button" class="station-tt-next" data-next-direction="${dir}" data-next-index="${index}">${title}
-    <span class="station-tt-next-train"><span>${badge(next.row.train,next.row.train.no)} ${badge(next.row.train,gradeLabel(next.row.train))}</span><strong>${esc(next.row.destination)}행</strong></span>
-    <span class="station-tt-next-time"><small>${next.nextDay?'다음 운행일 ':''}${kind}</small><time>${clock(next.expected)}</time></span><span aria-hidden="true">›</span></button>`;
-  }).join('')}</div>
+  <section class="station-tt-next-group" aria-labelledby="station-tt-next-title">
+   <h2 id="station-tt-next-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l8 8-8 8zM12 4l8 8-8 8z"/></svg>다음 열차</h2>
+   <div class="station-tt-next-columns">${directions.map((dir,index)=>{
+    const next=nextTrains[index],label=dir==='up'?'상행':'하행';
+    const directionLabel=`<span class="station-tt-next-direction">${label}</span>`;
+    if(!next)return `<div class="station-tt-next" data-next-direction="${dir}">${directionLabel}<small>예정 열차 없음</small></div>`;
+    const kind=next.row.departureAt===null?'도착':'출발';
+    return `<button type="button" class="station-tt-next" data-next-direction="${dir}" data-next-index="${index}">${directionLabel}
+     <strong>${esc(next.row.destination)}행</strong>
+     <span class="station-tt-next-badges">${badge(next.row.train,next.row.train.no)} ${badge(next.row.train,gradeLabel(next.row.train))}</span>
+     <span class="station-tt-next-time"><time>${clock(next.expected)}</time><small>${next.nextDay?'다음 운행일 ':''}${kind}</small></span></button>`;
+   }).join('')}</div>
+  </section>
   <form class="station-tt-search">
    <div class="station-tt-toolbar"><div class="station-tt-chips" role="group" aria-label="빠른 필터">${[['all','전체'],['departure','출발'],['arrival','도착'],...quickGrades].map(([value,label])=>`<button type="button" data-tt-quick="${value}">${label}</button>`).join('')}</div>
     <button type="button" id="station-tt-toggle" aria-expanded="false" aria-controls="station-tt-filters">${filterIcon} 정렬·필터</button>
    </div>
    <div class="station-tt-filters" id="station-tt-filters" hidden>
-    <label>정렬<select name="sort"><option value="asc">시간 빠른 순</option><option value="desc">시간 늦은 순</option></select></label>
     ${filters.map(([key,label,choices])=>`<label>${label}<select name="${key}">${choices.map(([value,title])=>`<option value="${value}">${title}</option>`).join('')}</select></label>`).join('')}
     <label>시간 이후<input name="after" placeholder="예: 9:00" inputmode="numeric" pattern="[0-9]{1,2}:[0-5][0-9]"></label>
     <button type="button" class="station-tt-now">현재 시각 이후</button><button type="submit" class="station-tt-submit">적용</button>
@@ -401,7 +399,9 @@ function mountTimetable({content,model,station,records,onStation,onTrain,esc}){
  };
  for(const button of content.querySelectorAll('[data-next-index]'))button.onclick=()=>onTrain(nextTrains[+button.dataset.nextIndex].row);
  const chips=[...form.querySelectorAll('[data-tt-quick]')];
- let kind='all',afterNow=false;
+ let kind=initial.kind,afterNow=initial.timeMode==='current';
+ for(const [key] of filters)form.elements[key].value=initial[key];
+ form.elements.after.value=afterNow?clockAt(now):initial.timeMode==='fixed'?initial.fixedTime:'';
  const toggleFilters=open=>{
   filterPanel.hidden=!open;
   filterToggle.setAttribute('aria-expanded',String(open));
@@ -442,11 +442,11 @@ function mountTimetable({content,model,station,records,onStation,onTrain,esc}){
    <thead><tr>${['열차번호','열차종류','목적지','도착','출발','운행정보'].map(label=>`<th scope="col">${label}</th>`).join('')}</tr></thead>
    <tbody>${rows.map(({row,night,delay},index)=>{
     const [state,status]=row.cancelled?['cancelled','운행 중지']:row.shortened?['shortened','구간 단축']:delay?['delayed','지연']:['normal','정상'];
-    return `<tr data-cancelled="${row.cancelled}" data-pass="${row.pass}" data-service-status="${state}" data-night="${night&&query.night==='highlight'}">
+    return `<tr data-cancelled="${row.cancelled}" data-pass="${row.pass}" data-service-status="${state}"${state==='shortened'?' title="구간 단축"':''} data-night="${night&&query.night==='highlight'}">
      <td><button type="button" data-tt-train="${index}" style="--station-grade:${esc(gradeColor(model,row.train.grade))}" aria-label="${esc(row.train.grade)} ${esc(row.train.no)} 운행 정보">${esc(row.train.no)}</button></td>
      <td>${badge(row.train,gradeLabel(row.train))}</td><td class="station-tt-destination">${esc(row.destination)}</td>
      <td>${timeCell(row.arrivalAt,'arrival')}</td><td>${timeCell(row.departureAt,'departure')}</td>
-     <td><strong class="station-tt-status"${delay?` title="${delay}분 지연"`:""}>${status}</strong></td></tr>`;
+     <td>${state==='shortened'?'<span class="station-visually-hidden">구간 단축</span>':`<strong class="station-tt-status"${delay?` title="${delay}분 지연"`:''}>${status}</strong>`}</td></tr>`;
    }).join('')}</tbody></table></div>`:empty('조건에 맞는 열차가 없습니다.');
   results.onclick=event=>{
    const button=event.target.closest('[data-tt-train]');

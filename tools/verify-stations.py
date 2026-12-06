@@ -88,7 +88,9 @@ with tempfile.TemporaryDirectory(prefix='rail-stations-') as directory:
             choose_timetable_station('대전')
             shortened = page.locator('tr[data-service-status=shortened]').filter(
                 has=page.get_by_role('button', name='KTX 120 운행 정보', exact=True))
-            assert shortened.locator('.station-tt-status').inner_text() == '구간 단축'
+            assert shortened.locator('.station-tt-status').count() == 0
+            assert shortened.locator('.station-visually-hidden').inner_text() == '구간 단축'
+            assert shortened.evaluate('(el) => getComputedStyle(el).backgroundColor') != 'rgba(0, 0, 0, 0)'
             page.clock.set_fixed_time(datetime.datetime(2026, 12, 6, 2, 34, tzinfo=datetime.timezone.utc))
             choose_timetable_station('서대전')
             page.locator('#station-tt-toggle').click()
@@ -98,6 +100,10 @@ with tempfile.TemporaryDirectory(prefix='rail-stations-') as directory:
             assert page.locator('tbody tr').count() > 0
             assert page.locator('[data-next-direction=up]').count() == 1
             assert page.locator('[data-next-direction=down]').count() == 1
+            up = page.locator('[data-next-direction=up]').bounding_box()
+            down = page.locator('[data-next-direction=down]').bounding_box()
+            assert up['y'] == down['y'] and up['x'] < down['x']
+            assert page.get_by_role('heading', name='다음 열차', exact=True).count() == 1
             page.locator('button[data-next-index]').first.click()
             page.locator('#dialog').wait_for()
             page.keyboard.press('Escape')
@@ -163,6 +169,31 @@ with tempfile.TemporaryDirectory(prefix='rail-stations-') as directory:
             page.wait_for_selector('#station-open-board')
             page.locator('#station-book').click()
             assert '서대전' in page.locator('[data-station=from]').inner_text()
+            page.locator('[data-nav=my]').click()
+            page.locator('a[href="#settings"]').click()
+            page.locator('a[href="#settings-station-timetable"]').click()
+            defaults = page.locator('#settings-station-timetable-form')
+            defaults.locator('[name=kind]').select_option('departure')
+            defaults.locator('[name=dir]').select_option('down')
+            defaults.locator('[name=grade]').select_option('ktx')
+            defaults.locator('[name=timeMode]').select_option('fixed')
+            defaults.locator('[name=fixedTime]').fill('12:00')
+            defaults.locator('[type=submit]').click()
+            page.wait_for_url('**/#settings')
+            page.reload()
+            page.locator('[data-nav=stations]').click()
+            page.locator('#station-lookup').fill('서대전')
+            page.locator('[data-directory-station="서대전"]').click()
+            page.locator('.station-tabs [href="#station-timetable"]').click()
+            assert page.locator('[data-tt-quick=departure]').get_attribute('aria-pressed') == 'true'
+            assert page.locator('[data-tt-quick=ktx]').get_attribute('aria-pressed') == 'true'
+            assert page.locator('.station-tt-search [name=dir]').input_value() == 'down'
+            assert page.locator('.station-tt-search [name=after]').input_value() == '12:00'
+            assert page.locator('.station-tt-departure').count() > 0
+            assert all(time >= '12:00' for time in page.locator('.station-tt-departure').all_text_contents())
+            page.locator('[data-tt-quick=all]').click()
+            assert page.locator('.station-tt-search [name=dir]').input_value() == 'all'
+            assert page.locator('.station-tt-search [name=after]').input_value() == ''
             assert not errors, errors
             print('PASS station search, nearby lookup, platform timetable, 320–1280px board and booking link')
             browser.close()
