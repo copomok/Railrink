@@ -416,6 +416,7 @@ function stationPage(route){
  const station=directory.get(selectedStationName)||directory.get(q?.from);
  mountStationPage({host:main,route,model,station,records:[...directory.values()].sort((a,b)=>a.name.localeCompare(b.name,'ko')),esc,showDialog,dialog,
   onStation:openStationMap,
+  onTimetableStation:name=>{selectedStationName=name;go('station-timetable');},
   onMap:record=>{railMapFocus=record.coordinate;go('rail-map');},
   onBook:record=>{
    q={...queryFromSettings(settingsStore.get(),model,kstDate()),from:record.name,to:q?.to===record.name?'':q?.to||''};
