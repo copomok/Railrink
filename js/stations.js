@@ -314,7 +314,7 @@ export function mountStationPage({host,route,model,station,records,timetableDefa
 }
 
 function mountTimetable({content,model,station,records,defaults,onStation,onTrain,esc}){
- const filters=stationTimetableChoices.filter(([key])=>key!=='kind'&&key!=='timeMode');
+ const filters=stationTimetableChoices.filter(([key])=>key!=='timeMode');
  const initial=stationTimetablePreferences(defaults);
  const clock=value=>value===null||value===undefined?'–':clockAt(value);
  const now=new Date();
@@ -366,7 +366,7 @@ function mountTimetable({content,model,station,records,defaults,onStation,onTrai
    }).join('')}</div>
   </section>
   <form class="station-tt-search">
-   <div class="station-tt-toolbar"><div class="station-tt-chips" role="group" aria-label="빠른 필터">${[['all','전체'],['departure','출발'],['arrival','도착'],...quickGrades].map(([value,label])=>`<button type="button" data-tt-quick="${value}">${label}</button>`).join('')}</div>
+   <div class="station-tt-toolbar"><div class="station-tt-chips" role="group" aria-label="빠른 필터">${[['all','전체'],['down','하행'],['up','상행'],...quickGrades].map(([value,label])=>`<button type="button" data-tt-quick="${value}">${label}</button>`).join('')}</div>
     <button type="button" id="station-tt-toggle" aria-expanded="false" aria-controls="station-tt-filters">${filterIcon} 정렬·필터</button>
    </div>
    <div class="station-tt-filters" id="station-tt-filters" hidden>
@@ -399,7 +399,7 @@ function mountTimetable({content,model,station,records,defaults,onStation,onTrai
  };
  for(const button of content.querySelectorAll('[data-next-index]'))button.onclick=()=>onTrain(nextTrains[+button.dataset.nextIndex].row);
  const chips=[...form.querySelectorAll('[data-tt-quick]')];
- let kind=initial.kind,afterNow=initial.timeMode==='current';
+ let afterNow=initial.timeMode==='current';
  for(const [key] of filters)form.elements[key].value=initial[key];
  form.elements.after.value=afterNow?clockAt(now):initial.timeMode==='fixed'?initial.fixedTime:'';
  const toggleFilters=open=>{
@@ -409,18 +409,18 @@ function mountTimetable({content,model,station,records,defaults,onStation,onTrai
  filterToggle.onclick=()=>toggleFilters(filterPanel.hidden);
  chips.forEach(button=>button.onclick=()=>{
   const value=button.dataset.ttQuick;
-  if(value==='departure'||value==='arrival')kind=kind===value?'all':value;
-  else if(value==='all'){kind='all';afterNow=false;form.reset();}
+  if(value==='down'||value==='up')form.elements.dir.value=form.elements.dir.value===value?'all':value;
+  else if(value==='all'){afterNow=false;form.reset();}
   else form.elements.grade.value=form.elements.grade.value===value?'all':value;
   draw();
  });
  function draw(){
-  const query=Object.fromEntries(new FormData(form)),after=minuteOf(query.after);
+  const query=Object.fromEntries(new FormData(form)),kind=query.kind,after=minuteOf(query.after);
   const threshold=afterNow?Math.floor(Date.now()/minute)*minute:null;
   chips.forEach(button=>{
    const value=button.dataset.ttQuick;
    const allDefaults=kind==='all'&&query.grade==='all'&&query.dir==='all'&&query.pass==='all'&&query.line==='all'&&query.terminal==='all'&&query.night==='all'&&after===null&&query.sort==='asc';
-   button.setAttribute('aria-pressed',String(value==='all'?allDefaults:kind===value||query.grade===value));
+   button.setAttribute('aria-pressed',String(value==='all'?allDefaults:query.dir===value||query.grade===value));
   });
   const rows=events.flatMap(event=>{
    const {row}=event,{train,departureAt,arrivalAt,pass,terminus}=row;

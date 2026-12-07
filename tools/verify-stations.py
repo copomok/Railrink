@@ -111,9 +111,14 @@ with tempfile.TemporaryDirectory(prefix='rail-stations-') as directory:
             assert '첫차 05:59' in page.locator('.station-tt-first-last').inner_text()
             headers = page.locator('.station-tt-table th').all_text_contents()
             assert headers == ['열차번호', '열차종류', '목적지', '도착', '출발', '운행정보']
-            page.locator('[data-tt-quick=arrival]').click()
-            assert page.locator('[data-tt-quick=arrival]').get_attribute('aria-pressed') == 'true'
-            assert page.locator('.station-tt-arrival').count() == page.locator('tbody tr').count()
+            assert page.locator('[data-tt-quick]').all_text_contents()[:3] == ['전체', '하행', '상행']
+            for direction, included, excluded in [('down', '907', '908'), ('up', '908', '907')]:
+                chip = page.locator(f'[data-tt-quick={direction}]')
+                chip.click()
+                assert chip.get_attribute('aria-pressed') == 'true'
+                assert page.locator('.station-tt-search [name=dir]').input_value() == direction
+                numbers = page.locator('[data-tt-train]').all_text_contents()
+                assert included in numbers and excluded not in numbers
             assert page.locator('[data-tt-quick=ktx]').is_visible()
             assert page.locator('[data-tt-quick=mugunghwa]').is_visible()
             page.locator('[data-tt-quick=all]').click()
@@ -185,7 +190,8 @@ with tempfile.TemporaryDirectory(prefix='rail-stations-') as directory:
             page.locator('#station-lookup').fill('서대전')
             page.locator('[data-directory-station="서대전"]').click()
             page.locator('.station-tabs [href="#station-timetable"]').click()
-            assert page.locator('[data-tt-quick=departure]').get_attribute('aria-pressed') == 'true'
+            assert page.locator('[data-tt-quick=down]').get_attribute('aria-pressed') == 'true'
+            assert page.locator('.station-tt-search [name=kind]').input_value() == 'departure'
             assert page.locator('[data-tt-quick=ktx]').get_attribute('aria-pressed') == 'true'
             assert page.locator('.station-tt-search [name=dir]').input_value() == 'down'
             assert page.locator('.station-tt-search [name=after]').input_value() == '12:00'
