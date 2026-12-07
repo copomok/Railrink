@@ -158,6 +158,8 @@ with tempfile.TemporaryDirectory(prefix='rail-stations-') as directory:
             assert extra.count() == 1 and not extra.is_visible()
             toggle.click()
             assert extra.is_visible() and toggle.get_attribute('aria-expanded') == 'true'
+            assert extra.evaluate("el => el.nextElementSibling.matches('.station-extra-toggle')")
+            assert toggle.evaluate("el => el.parentElement.nextElementSibling.matches('.station-profile-link')")
             toggle.click()
             assert not extra.is_visible() and toggle.get_attribute('aria-expanded') == 'false'
             page.locator('.station-tabs [href="#stations-nearby"]').click()

@@ -288,12 +288,13 @@ export function mountStationPage({host,route,model,station,records,timetableDefa
   const rowView=({row,index,time})=>`<button type="button" class="station-schedule-row" data-schedule-train="${index}" data-cancelled="${row.cancelled}"><time>${clockAt(time)}</time><span><b style="--station-grade:${esc(gradeColor(model,row.train.grade))}">${esc(row.train.grade)}</b><small>${esc(row.train.no)}</small></span><strong class="${row.departureAt===null?'station-terminal':''}">${row.departureAt===null?'당역종착':esc(row.destination)+'행'}</strong><small class="${row.train.dir==='up'?'station-upbound':'station-downbound'}">${row.cancelled?'운행 중지':direction(row.train)}</small></button>`;
   schedule.innerHTML=selectedRows.slice(0,20).map(rowView).join('')||empty(upcoming&&platformRows.length?'현재 이후 운행 열차 없음':'운행 열차 없음');
   if(selectedRows.length>20){
-   schedule.insertAdjacentHTML('beforeend',`<button type="button" class="station-extra-toggle" aria-expanded="false" aria-controls="station-extra-rows">+${selectedRows.length-20}편 더 보기 ▼</button><div id="station-extra-rows" hidden>${selectedRows.slice(20).map(rowView).join('')}</div>`);
+   schedule.insertAdjacentHTML('beforeend',`<div id="station-extra-rows" hidden>${selectedRows.slice(20).map(rowView).join('')}</div><button type="button" class="station-extra-toggle" aria-expanded="false" aria-controls="station-extra-rows">+${selectedRows.length-20}편 더 보기 ▼</button>`);
    const extra=find('station-extra-rows'),toggle=schedule.querySelector('.station-extra-toggle');
    toggle.onclick=()=>{
     extra.hidden=!extra.hidden;
     toggle.setAttribute('aria-expanded',String(!extra.hidden));
     toggle.textContent=extra.hidden?`+${selectedRows.length-20}편 더 보기 ▼`:'접기 ▲';
+    if(!extra.hidden&&current.activeElement===toggle)extra.querySelector('button').focus({preventScroll:true});
    };
   }
  };
