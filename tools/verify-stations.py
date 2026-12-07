@@ -88,8 +88,8 @@ with tempfile.TemporaryDirectory(prefix='rail-stations-') as directory:
             choose_timetable_station('대전')
             shortened = page.locator('tr[data-service-status=shortened]').filter(
                 has=page.get_by_role('button', name='KTX 120 운행 정보', exact=True))
-            assert shortened.locator('.station-tt-status').count() == 0
-            assert shortened.locator('.station-visually-hidden').inner_text() == '구간 단축'
+            shortened_status = shortened.locator('.station-tt-status')
+            assert shortened_status.is_visible() and shortened_status.inner_text() == '구간 단축'
             assert shortened.evaluate('(el) => getComputedStyle(el).backgroundColor') != 'rgba(0, 0, 0, 0)'
             page.clock.set_fixed_time(datetime.datetime(2026, 12, 6, 2, 34, tzinfo=datetime.timezone.utc))
             choose_timetable_station('서대전')

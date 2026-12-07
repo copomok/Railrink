@@ -442,11 +442,11 @@ function mountTimetable({content,model,station,records,defaults,onStation,onTrai
    <thead><tr>${['열차번호','열차종류','목적지','도착','출발','운행정보'].map(label=>`<th scope="col">${label}</th>`).join('')}</tr></thead>
    <tbody>${rows.map(({row,night,delay},index)=>{
     const [state,status]=row.cancelled?['cancelled','운행 중지']:row.shortened?['shortened','구간 단축']:delay?['delayed','지연']:['normal','정상'];
-    return `<tr data-cancelled="${row.cancelled}" data-pass="${row.pass}" data-service-status="${state}"${state==='shortened'?' title="구간 단축"':''} data-night="${night&&query.night==='highlight'}">
+    return `<tr data-cancelled="${row.cancelled}" data-pass="${row.pass}" data-service-status="${state}" data-night="${night&&query.night==='highlight'}">
      <td><button type="button" data-tt-train="${index}" style="--station-grade:${esc(gradeColor(model,row.train.grade))}" aria-label="${esc(row.train.grade)} ${esc(row.train.no)} 운행 정보">${esc(row.train.no)}</button></td>
      <td>${badge(row.train,gradeLabel(row.train))}</td><td class="station-tt-destination">${esc(row.destination)}</td>
      <td>${timeCell(row.arrivalAt,'arrival')}</td><td>${timeCell(row.departureAt,'departure')}</td>
-     <td>${state==='shortened'?'<span class="station-visually-hidden">구간 단축</span>':`<strong class="station-tt-status"${delay?` title="${delay}분 지연"`:''}>${status}</strong>`}</td></tr>`;
+     <td><strong class="station-tt-status"${delay&&state==='delayed'?` title="${delay}분 지연"`:''}>${status}</strong></td></tr>`;
    }).join('')}</tbody></table></div>`:empty('조건에 맞는 열차가 없습니다.');
   results.onclick=event=>{
    const button=event.target.closest('[data-tt-train]');
