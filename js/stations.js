@@ -4,7 +4,7 @@ import {matchesStation} from './journey.js';
 import {closestStations} from './station-picker.js';
 import {trainRunQuery} from './rail-map.js';
 import {operationSnapshot} from './operations.js';
-import {clockAt,midnight,minuteOf,railServiceDate,serviceTimeline} from './railway-time.js';
+import {clockAt,displayClock,midnight,minuteOf,railServiceDate,serviceTimeline} from './railway-time.js';
 
 const glyphs={
  search:'<circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/>',
@@ -23,6 +23,7 @@ const direction=train=>train.dir==='down'?'하행↓':train.dir==='up'?'상행�
 
 export const isStationRoute=route=>tabs.some(([id])=>id===route);
 const minute=60000;
+const stationTrainClock=value=>displayClock(clockAt(value));
 const empty=message=>'<p class="station-empty">'+message+'</p>';
 const distanceLabel=km=>km<1?Math.round(km*1000)+'m':km.toFixed(km<10?1:0)+'km';
 
@@ -102,7 +103,7 @@ function openBoard({model,station,showDialog,dialog,esc}){
    const statusClass=tomorrow?'sched':row.cancelled||delay?'delay':remaining<=0?'board':remaining<=5?'soon':'sched';
    const destination=arrival?(row.departureAt===null?'당역종착':esc(row.origin)+' 발'):esc(row.destination)+'행';
    const forecast=model.data.forecast?.(row.train.line,row.train.grade);
-   const timeLabel=delay?`<i>${clockAt(time)}</i><i>${clockAt(expected)}</i>`:clockAt(time);
+   const timeLabel=delay?`<i>${stationTrainClock(time)}</i><i>${stationTrainClock(expected)}</i>`:stationTrainClock(time);
    return `<div class="stn-board-row" role="row" data-cancelled="${row.cancelled&&!tomorrow}"><span role="cell" class="sb-time${delay?' delayed':''}">${timeLabel}</span><span role="cell" class="sb-info"><span class="sb-dest">${destination}</span>
     <span class="sb-train">${esc(row.train.grade)} ${esc(row.train.no)}${forecast?` <span class="sb-risk" style="background:${esc(forecast.color)}" title="지연 위험 ${esc(forecast.label)}"></span>`:''}</span></span>
     <span role="cell" class="sb-plat${row.platform==null?' none':''}">${esc(row.platform??'–')}</span><span role="cell" class="sb-status sb-st-${statusClass}">${status}</span></div>`;
@@ -111,7 +112,7 @@ function openBoard({model,station,showDialog,dialog,esc}){
   if(!entries.length){
    const tomorrow=new Date(midnight(railServiceDate(now))+28*60*minute);
    const next=boardEntries(stationEntries(model,station.name,tomorrow),kind,tomorrow);
-   body=next.length?`<div class="stn-board-ended"><div class="sbe-flip sbe-a"><div class="sbe-moon">🌙</div><div class="sbe-msg">금일 ${label} 운행 종료</div><div class="sbe-sub">내일 첫 ${label} <b>${clockAt(next[0].time)}</b></div></div><div class="sbe-flip sbe-b"><div class="sbe-next-head">🚆 내일 운행 예정</div>${headings}${next.map(entry=>displayRow(entry,true)).join('')}</div></div>`:
+   body=next.length?`<div class="stn-board-ended"><div class="sbe-flip sbe-a"><div class="sbe-moon">🌙</div><div class="sbe-msg">금일 ${label} 운행 종료</div><div class="sbe-sub">내일 첫 ${label} <b>${stationTrainClock(next[0].time)}</b></div></div><div class="sbe-flip sbe-b"><div class="sbe-next-head">🚆 내일 운행 예정</div>${headings}${next.map(entry=>displayRow(entry,true)).join('')}</div></div>`:
     headings+`<div class="stn-board-empty">현재 ${label} 예정 열차 없음</div>`;
   }
   dialog.querySelector('#station-board-display').innerHTML=`<div class="stn-board"><header class="stn-board-head"><strong class="stn-board-title">${arrival?'▼ 도착 안내 · ARRIVALS':'▶ 출발 안내 · DEPARTURES'}</strong><time class="stn-board-clock">${clockAt(now)}</time></header><div role="table" aria-label="${label} 열차">${body}</div></div>`;
@@ -285,7 +286,7 @@ export function mountStationPage({host,route,model,station,records,timetableDefa
   routeGuide.innerHTML=selected==='all'?'':`
    ${destinations.length?`<p class="station-direction-label">📍 ${destinations.map(esc).join(' • ')} 방면</p>`:''}
    ${previous||next?`<div class="station-adjacent-nav">${previous?`<button type="button" data-adjacent-station="${esc(previous)}">← ${esc(previous)}</button>`:''}${next?`<button type="button" data-adjacent-station="${esc(next)}">${esc(next)} →</button>`:''}</div>`:''}`;
-  const rowView=({row,index,time})=>`<button type="button" class="station-schedule-row" data-schedule-train="${index}" data-cancelled="${row.cancelled}"><time>${clockAt(time)}</time><span><b style="--station-grade:${esc(gradeColor(model,row.train.grade))}">${esc(row.train.grade)}</b><small>${esc(row.train.no)}</small></span><strong class="${row.departureAt===null?'station-terminal':''}">${row.departureAt===null?'당역종착':esc(row.destination)+'행'}</strong><small class="${row.train.dir==='up'?'station-upbound':'station-downbound'}">${row.cancelled?'운행 중지':direction(row.train)}</small></button>`;
+  const rowView=({row,index,time})=>`<button type="button" class="station-schedule-row" data-schedule-train="${index}" data-cancelled="${row.cancelled}"><time>${stationTrainClock(time)}</time><span><b style="--station-grade:${esc(gradeColor(model,row.train.grade))}">${esc(row.train.grade)}</b><small>${esc(row.train.no)}</small></span><strong class="${row.departureAt===null?'station-terminal':''}">${row.departureAt===null?'당역종착':esc(row.destination)+'행'}</strong><small class="${row.train.dir==='up'?'station-upbound':'station-downbound'}">${row.cancelled?'운행 중지':direction(row.train)}</small></button>`;
   schedule.innerHTML=selectedRows.slice(0,20).map(rowView).join('')||empty(upcoming&&platformRows.length?'현재 이후 운행 열차 없음':'운행 열차 없음');
   if(selectedRows.length>20){
    schedule.insertAdjacentHTML('beforeend',`<div id="station-extra-rows" hidden>${selectedRows.slice(20).map(rowView).join('')}</div><button type="button" class="station-extra-toggle" aria-expanded="false" aria-controls="station-extra-rows">+${selectedRows.length-20}편 더 보기 ▼</button>`);

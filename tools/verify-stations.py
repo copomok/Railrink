@@ -44,6 +44,9 @@ with tempfile.TemporaryDirectory(prefix='rail-stations-') as directory:
             assert page.locator('[data-platform]:not([data-platform=all])').count() > 1
             page.locator('#station-upcoming').click()
             assert page.locator('[data-schedule-train]').count() > 0
+            early_times = page.locator('[data-schedule-train] time').all_text_contents()
+            assert any(value.split(':')[0] in {'5', '6', '7', '8', '9'} for value in early_times)
+            assert all(not value.startswith('0') or value.startswith('0:') for value in early_times)
             for width in (320, 390, 480, 1280):
                 page.set_viewport_size({'width': width, 'height': 844})
                 assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'), width
