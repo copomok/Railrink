@@ -1,0 +1,45 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {prepareTrainMotion,trainMotionAt,travelProgress} from '../js/rail-map-motion.js';
+
+const minute=60000;
+const start=Date.parse('2026-12-06T14:58:00Z');
+const node=(s,arr,dep,stop=true)=>({s,stop,arrTime:arr===null?null:start+arr*minute,depTime:dep===null?null:start+dep*minute});
+const point=(name,lon,lat,stop=Boolean(name))=>({name,stop,coord:{lon,lat}});
+const snapshot={nodes:[node('출발',null,0),node('통과',1,1,false),node('정차',4,6),{...node('도착',12,null),arrivalDelay:3}]};
+const path=[point('출발',0,0),point('통과',1,0,false),point('',3,0),point('정차',3,1),point('도착',4,1)];
+
+test('rail progress accelerates, cruises, and brakes symmetrically within the schedule',()=>{
+ const times=[0,5,10,15,20,60,100,105,110,115,120].map(seconds=>travelProgress(0,120000,seconds*1000));
+ assert.equal(times[0],0);
+ assert.equal(times.at(-1),1);
+ assert.equal(times[5],.5);
+ assert.ok(times[1]<times[2]-times[1]);
+ assert.ok(times[2]-times[1]<times[3]-times[2]);
+ for(let i=0;i<times.length;i++)assert.ok(Math.abs(times[i]+times.at(-1-i)-1)<1e-12);
+});
+
+test('rail progress uses curved path distance, skips pass times and stops through midnight',()=>{
+ const motion=prepareTrainMotion({paths:[path]},snapshot);
+ assert.equal(motion.stops.length,3);
+ const half=trainMotionAt(motion,start+2*minute);
+ assert.equal(half.progress,.5);
+ assert.equal(half.next.s,'정차');
+ assert.equal(half.eta,2);
+ assert.deepEqual(half.coord,{lon:2,lat:0,heading:0});
+ const dwell=trainMotionAt(motion,start+5*minute);
+ assert.equal(dwell.progress,0);
+ assert.equal(dwell.state,'정차 중');
+ assert.equal(dwell.coord.lon,3);
+ assert.equal(dwell.coord.lat,1);
+ assert.equal(dwell.arrival,start+12*minute);
+ assert.equal(dwell.next.arrivalDelay,3);
+ assert.equal(trainMotionAt(motion,start+12*minute,'done').coord,null);
+ assert.equal(trainMotionAt(motion,start+minute,'cancelled').coord,null);
+});
+
+test('the cursor cannot travel over an unconfirmed link between paths',()=>{
+ const motion=prepareTrainMotion({paths:[path.slice(0,3),path.slice(3)]},snapshot);
+ assert.equal(trainMotionAt(motion,start+minute).coord,null);
+ assert.ok(trainMotionAt(motion,start+8*minute).coord);
+});

@@ -16,8 +16,9 @@ import {seatsView} from './seats-view.js';
 import {openStationPicker} from './station-picker.js';
 import {previewPass,travelBoard} from './travel-tools.js';
 import {openOperation,operationSnapshot} from './operations.js';
-import {activeTrainMarkers,buildRailNetwork,mountRailMap,snapshotTrackPosition,trainRunQuery,trainSnapshotAt,trainTrackRoute} from './rail-map.js';
-import {mapSettingsView,railMapView,trainMapSheetView} from './rail-map-view.js';
+import {activeTrainMarkers,buildRailNetwork,mountRailMap,trainRunQuery,trainSnapshotAt,trainTrackRoute} from './rail-map.js';
+import {bindTrainFollow,prepareTrainMotion,trainMotionAt} from './rail-map-motion.js';
+import {mapSettingsView,railMapView,trainMapSheetView,updateTrainMapCard} from './rail-map-view.js';
 import {ticketsView,ticketsCSV} from './tickets.js';
 import {ticketQR} from './ticket-qr.js';
 import {combinedTicket,isSameTrainSeatJourney,logicalTicketCount,orderedTicketGroup,seatSegments} from './ticket-journey.js';
@@ -40,7 +41,7 @@ const homeGreetings=createGreetingSession();
 let homeTab='booking',transferResults=[],disposeInventory=()=>{},journeyDrafts=[],journeyIndex=0,bookingType='single',selectingReturn=false,bookingQuery=null,lastTickets=[],completedTourSegment=false;
 let roundTrip=false,returnDate='',returnJourney=null;
 let selectedTourGrade='',tourOrigin='travel',tourFilter='all',selectedTourProductId='',selectedTourDuration='',tourPlan=null,boarding,boardingAlerts,settingsStore;
-let selectedStationName='',selectedTrainMap=null,railMapFocus=null,disposeRailMap=()=>{},railMapTimer=0;
+let selectedStationName='',selectedTrainMap=null,railMapFocus=null,disposeRailMap=()=>{},rememberedRailView=null;
 const tourPlanKey='raillink.tour.plan',tourProductKey='raillink.tour.product';
 try{tourPlan=JSON.parse(sessionStorage.getItem(tourPlanKey)||'null');selectedTourProductId=tourPlan?.productId||sessionStorage.getItem(tourProductKey)||'';}catch{tourPlan=null;}
 function selectTourProduct(id){selectedTourProductId=id;try{sessionStorage.setItem(tourProductKey,id);}catch{}}
@@ -360,53 +361,221 @@ function travelPage() {
 }
 function mapGrades(){const counts=new Map();for(const train of model.trains)counts.set(train.grade,(counts.get(train.grade)||0)+1);return [...counts].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'ko')).map(([name])=>name);}
 function openStationMap(name){selectedStationName=name;go('station-info');}
-function openTrainMap(train,query){selectedTrainMap={train,query:query||trainRunQuery(model,train,kstDate())};go('rail-map');}
+function openTrainMap(train,query){
+ if(location.hash==='#rail-map'&&selectedTrainMap?.train===train&&selectedTrainMap.query===query)return;
+ selectedTrainMap={train,query:query||trainRunQuery(model,train,kstDate())};
+ go('rail-map');
+}
 function openOperationSheet(train,query){openOperation({model,train,query,showDialog,dialog,esc,openMap:openTrainMap});}
 function railMapPage(){
  const network=buildRailNetwork(model),mapSettings=settingsStore.get().map;
  main.innerHTML=railMapView({network,esc});
- let mode=selectedTrainMap?'selected':'all',sheetLevel='compact',sheetHidden=false,listHidden=false,listExpanded=false,selection=null,route=null,allMarkers=[];
- const markerKey=marker=>model.key(marker.train),refreshMarkers=()=>{allMarkers=activeTrainMarkers(model,new Date(),mapSettings.grades).map(marker=>({...marker,key:markerKey(marker)}));};
- const controller=mountRailMap($('#rail-map-canvas'),{network,center:railMapFocus||undefined,zoom:railMapFocus?9:6,markers:allMarkers,settings:mapSettings,onStation:openStationMap,onTrain:key=>selectTrain(model.byKey.get(key),allMarkers.find(marker=>marker.key===key),false)});
- disposeRailMap=()=>controller.destroy();railMapFocus=null;
- const selectionMarker=()=>{if(!selection)return null;const coord=snapshotTrackPosition(model,selection.train,selection.snapshot);return coord?{coord,train:selection.train,query:selection.query,snapshot:selection.snapshot,key:model.key(selection.train),color:selection.color,label:`${selection.train.grade} ${selection.train.no}`,selected:true}:null;};
- const routePoints=()=>route?.paths.flatMap(path=>path.map(point=>point.coord))||[];
- const updateMap=()=>{const selected=selectionMarker(),markers=mode==='selected'?(selected?[selected]:[]):allMarkers.filter(marker=>marker.coord).map(marker=>({...marker,selected:selected?.key===marker.key}));if(selected&&!markers.some(marker=>marker.key===selected.key))markers.push(selected);controller.update({markers,closure:incidentClosure(model),paths:mapSettings.selectedTrain?route?.paths||[]:[],selectedStops:mapSettings.selectedTrain?route?.waypoints.filter(point=>point.stop)||[]:[],selectedColor:selection?.color});main.querySelectorAll('[data-map-mode]').forEach(button=>button.setAttribute('aria-selected',String(button.dataset.mapMode===mode)));};
- const fitRoute=()=>{
-  const points=routePoints();
-  if(!points.length)return notify('검증된 운행 선형이 없습니다.');
-  const desktop=matchMedia('(min-width: 960px)').matches;
-  controller.fit(points,desktop?{top:60,right:360,bottom:50,left:60}:{top:65,right:30,bottom:sheetLevel==='middle'?240:155,left:30});
+ const host=$('#rail-map-canvas'),sheet=$('#rail-train-sheet');
+ const saved=railMapFocus?null:rememberedRailView;
+ let selection=null,tracking='off',listHidden=false,listExpanded=false,allMarkers=[],frame=0,timer=0;
+ let cancelFollowPress=()=>{},position=null,visibleHeight=host.clientHeight;
+ const cachedRoutes=new WeakMap();
+ const routeFor=train=>{
+  const stops=train.stops,cached=cachedRoutes.get(train);
+  if(cached?.stops===stops)return cached.route;
+  const route=trainTrackRoute(model,train);
+  cachedRoutes.set(train,{stops,route});
+  return route;
  };
- const bindSheet=()=>{
-  const sheet=$('#rail-train-sheet'),level=selection?sheetLevel:listExpanded?'middle':'compact';
+ const controller=mountRailMap(host,{
+  network,center:railMapFocus||saved?.center,zoom:railMapFocus?9:saved?.zoom||6,settings:mapSettings,
+  visibleHeight:()=>visibleHeight,
+  onStation:openStationMap,onPan:()=>{if(tracking==='follow')setTracking('off');},
+  onTrain:key=>selectTrain(model.byKey.get(key),allMarkers.find(marker=>marker.key===key))
+ });
+ railMapFocus=null;
+ const cardResize=new ResizeObserver(measureCard);
+ function measureCard(){
+  const card=sheet.querySelector('.trainCard');
+  visibleHeight=card?card.getBoundingClientRect().top-host.getBoundingClientRect().top:host.clientHeight;
+ }
+ const toggleMode=()=>{
+  for(const button of main.querySelectorAll('[data-map-mode]')){
+   button.disabled=tracking==='locked';
+   button.setAttribute('aria-selected',String((button.dataset.mapMode==='selected')===Boolean(selection)));
+  }
+  $('[data-map-search-toggle]').disabled=tracking==='locked';
+  host.querySelector('[data-map-home]').disabled=tracking==='locked';
+  const button=sheet.querySelector('.trainFollow');
+  if(!button)return;
+  button.disabled=tracking==='off'&&!position?.coord;
+  button.dataset.locked=String(tracking==='locked');
+  button.setAttribute('aria-pressed',String(tracking!=='off'));
+  button.textContent=tracking==='locked'?'고정 해제':tracking==='follow'?'따라가기 해제':'열차 따라가기';
+  sheet.querySelector('.trainClose').disabled=tracking==='locked';
+ };
+ function setTracking(mode){
+  if(mode!=='off'&&!position?.coord&&tracking==='off')return;
+  tracking=mode;
+  if(mode==='locked')$('#rail-map-search').hidden=true;
+  toggleMode();
+  controller.update({tracking:mode==='off'?null:mode,target:position?.coord});
+ }
+ function bindSheet(){
+  cancelFollowPress();
+  cardResize.disconnect();
+  const level=listExpanded?'middle':'compact';
   sheet.dataset.level=level;
   sheet.dataset.kind=selection?'selection':'list';
-  sheet.hidden=selection?sheetHidden:listHidden;
-  sheet.innerHTML=trainMapSheetView({selection,markers:allMarkers,level,route,esc});
-  $('[data-selected-reopen]').hidden=!sheetHidden||!selection;
+  sheet.hidden=!selection&&listHidden;
+  sheet.innerHTML=trainMapSheetView({selection,markers:allMarkers,level,route:selection?.route,esc});
   $('[data-list-reopen]').hidden=Boolean(selection)||!listHidden;
-  sheet.querySelectorAll('[data-sheet-train]').forEach(button=>button.onclick=()=>{const marker=allMarkers.find(item=>item.key===button.dataset.sheetTrain);if(marker)selectTrain(marker.train,marker,false);});
-  sheet.querySelector('[data-sheet-close]')?.addEventListener('click',()=>{if(selection)sheetHidden=true;else listHidden=true;bindSheet();if(selection)$('[data-selected-reopen]').focus();else $('[data-list-reopen]').focus();});sheet.querySelector('[data-sheet-clear]')?.addEventListener('click',clearSelection);
-  sheet.querySelector('[data-sheet-action=route]')?.addEventListener('click',fitRoute);
-  sheet.querySelector('[data-sheet-action=current]')?.addEventListener('click',()=>{const marker=selectionMarker();if(marker)controller.focus(marker.coord);else notify('현재 운행 위치를 계산할 수 없습니다.');});
-  for(const action of ['info','schedule'])sheet.querySelector(`[data-sheet-action=${action}]`)?.addEventListener('click',()=>openOperationSheet(selection.train,selection.query));
-  const handle=sheet.querySelector('[data-sheet-level]');
-  if(handle)handle.onclick=()=>{
-   if(selection)sheetLevel=sheetLevel==='compact'?'middle':'compact';
-   else listExpanded=!listExpanded;
-   bindSheet();
-   sheet.querySelector('[data-sheet-level]')?.focus();
+  sheet.querySelectorAll('[data-sheet-train]').forEach(button=>button.onclick=()=>{
+   const marker=allMarkers.find(item=>item.key===button.dataset.sheetTrain);
+   if(marker)selectTrain(marker.train,marker);
+  });
+  sheet.querySelector('[data-sheet-close]').onclick=()=>{
+   if(selection){clearSelection();$('[data-map-mode=all]').focus();}
+   else{listHidden=true;bindSheet();$('[data-list-reopen]').focus();}
   };
+  const handle=sheet.querySelector('[data-sheet-level]');
+  if(handle)handle.onclick=()=>{listExpanded=!listExpanded;bindSheet();sheet.querySelector('[data-sheet-level]').focus();};
+  if(selection){
+   const card=sheet.querySelector('.trainCard');
+   cardResize.observe(card);
+   cancelFollowPress=bindTrainFollow(card.querySelector('.trainFollow'),setTracking);
+   card.querySelector('[data-sheet-action=current]').onclick=()=>{
+    if(position?.coord)controller.centerTrain(position.coord);
+    else notify('현재 운행 위치를 계산할 수 없습니다.');
+   };
+   card.querySelector('[data-sheet-action=info]').onclick=()=>openOperationSheet(selection.train,selection.query);
+  }
+  measureCard();toggleMode();
+ }
+ function setLayers(){
+  const route=mapSettings.selectedTrain&&selection?.route;
+  controller.update({hasSelection:Boolean(selection),paths:route?.paths||[],selectedStops:route?.waypoints.filter(point=>point.stop)||[],selectedColor:selection?.color});
+ }
+ function clearSelection(){
+  if(tracking==='locked')return;
+  setTracking('off');selection=selectedTrainMap=position=null;
+  setLayers();bindSheet();paint(Date.now());
+ }
+ function selectTrain(train,marker=null,fit=false,fixedQuery=null){
+  if(!train||tracking==='locked')return;
+  const now=new Date(),chosen=marker?.snapshot?marker:fixedQuery?
+   {query:fixedQuery,snapshot:operationSnapshot(model,train,fixedQuery,now)}:trainSnapshotAt(model,train,now);
+  if(!chosen)return notify('이 열차의 운행 정보를 계산할 수 없습니다.');
+  setTracking('off');
+  const route=routeFor(train);
+  selection={train,query:chosen.query,snapshot:chosen.snapshot,route,motion:prepareTrainMotion(route,chosen.snapshot),
+   key:model.key(train),color:model.data.colors[train.grade]||'#176cf4'};
+  selectedTrainMap={train,query:chosen.query};
+  position=null;
+  setLayers();bindSheet();
+  if(fit)fitSelection();
+  paint(+now);
+ }
+ function fitSelection(){
+  const points=selection.route.paths.flatMap(path=>path.map(point=>point.coord));
+  if(points.length)controller.fit(points,{top:65,right:30,bottom:Math.max(155,host.clientHeight-visibleHeight),left:30});
+  else notify('검증된 운행 선형이 없습니다.');
+ }
+ const phaseAt=(snapshot,motion,time)=>{
+  if(snapshot.trainPhase==='cancelled')return 'cancelled';
+  const first=motion.stops[0],last=motion.stops.at(-1);
+  if(!first||!last)return snapshot.trainPhase;
+  if(time<(first.depTime??first.arrTime))return 'before';
+  return time>=(last.arrTime??last.depTime)?'done':'running';
  };
- function clearSelection(){selection=null;route=null;selectedTrainMap=null;mode='all';sheetHidden=false;sheetLevel='compact';updateMap();bindSheet();}
- function selectTrain(train,marker=null,fit=true){if(!train)return;const fixedQuery=!marker&&selectedTrainMap?.train===train?selectedTrainMap.query:null,chosen=marker?.snapshot?{snapshot:marker.snapshot,query:marker.query}:fixedQuery?{query:fixedQuery,snapshot:operationSnapshot(model,train,fixedQuery,new Date())}:trainSnapshotAt(model,train,new Date());if(!chosen)return notify('이 열차의 운행 정보를 계산할 수 없습니다.');selection={train,...chosen,fixedQuery,color:model.data.colors[train.grade]||'#176cf4'};selectedTrainMap={train,query:chosen.query};route=trainTrackRoute(model,train);mode='selected';sheetHidden=false;updateMap();bindSheet();if(fit&&routePoints().length)fitRoute();}
- $('[data-map-back]').onclick=()=>history.length>1?history.back():go('my');$('[data-map-search-toggle]').onclick=()=>{const form=$('#rail-map-search');form.hidden=!form.hidden;if(!form.hidden)form.elements.query.focus();};$('[data-search-close]').onclick=()=>{$('#rail-map-search').hidden=true;};$('[data-selected-reopen]').onclick=()=>{sheetHidden=false;bindSheet();};$('[data-list-reopen]').onclick=()=>{listHidden=false;bindSheet();$('#rail-train-sheet [data-sheet-level]').focus();};
- main.querySelectorAll('[data-map-mode]').forEach(button=>button.onclick=()=>{if(button.dataset.mapMode==='selected'&&!selection)return notify('지도에서 열차를 선택하세요.');mode=button.dataset.mapMode;updateMap();});
- $('#rail-map-search').onsubmit=e=>{e.preventDefault();const value=e.target.elements.query.value.trim(),name=value.replace(/역$/,'');if(!value)return;const station=network.stations.find(record=>record.name===name&&!record.mapOnly);if(station){controller.focus(station.coord,10);e.target.hidden=true;return;}const compact=value.replace(/\s+/g,'').toLowerCase(),train=model.trains.find(item=>String(item.no).toLowerCase()===compact||`${item.grade}${item.no}`.replace(/\s+/g,'').toLowerCase()===compact);if(train){selectedTrainMap=null;selectTrain(train);e.target.hidden=true;return;}notify('일치하는 역 또는 열차를 찾지 못했습니다.');};
- bindSheet();updateMap();if(selectedTrainMap)selectTrain(selectedTrainMap.train,null,true);
- railMapTimer=setTimeout(function refresh(){if(location.hash!=='#rail-map')return;refreshMarkers();if(selection){const current=selection.fixedQuery?{query:selection.fixedQuery,snapshot:operationSnapshot(model,selection.train,selection.fixedQuery,new Date())}:trainSnapshotAt(model,selection.train,new Date());if(current)Object.assign(selection,current);}updateMap();bindSheet();railMapTimer=setTimeout(refresh,30000);},0);
+ function paint(time){
+  const markers=[],view=controller.view();
+  position=null;
+  if(selection){
+   const phase=phaseAt(selection.snapshot,selection.motion,time);
+   position=trainMotionAt(selection.motion,time,phase);
+   if(tracking!=='off'&&(phase==='done'||phase==='cancelled')){
+    setTracking('off');
+    notify(phase==='done'?'운행이 종료되어 따라가기를 해제했습니다.':'운휴가 확인되어 따라가기를 해제했습니다.');
+   }
+   updateTrainMapCard(sheet.querySelector('.trainCard'),position,phase,esc);
+   const follow=sheet.querySelector('.trainFollow');
+   if(follow)follow.disabled=tracking==='off'&&!position?.coord;
+   if(position?.coord)markers.push({key:selection.key,coord:position.coord,selected:true,color:selection.color,label:`${selection.train.grade} ${selection.train.no}`});
+  }
+  if(mapSettings.allTrains&&(!selection||view.zoom>=10)){
+   for(const marker of allMarkers){
+    const approximate=marker.coord||marker.snapshot.current?.coord||marker.snapshot.next?.coord;
+    if(marker.key===selection?.key||!approximate||!controller.nearViewport(approximate))continue;
+    marker.motion??=prepareTrainMotion(routeFor(marker.train),marker.snapshot);
+    const phase=phaseAt(marker.snapshot,marker.motion,time);
+    const motion=trainMotionAt(marker.motion,time,phase);
+    if(motion?.coord)markers.push({...marker,coord:motion.coord});
+   }
+  }
+  controller.update({markers,tracking:tracking==='off'?null:tracking,target:position?.coord,
+   nextStop:mapSettings.selectedTrain&&position?.state!=='운행 종료'&&position?.state!=='사고 운휴'?position?.next.s:null});
+ }
+ function loop(){
+  if(document.hidden)return;
+  paint(Date.now());
+  frame=requestAnimationFrame(loop);
+ }
+ function refresh(){
+  if(document.hidden)return;
+  const now=new Date();
+  allMarkers=activeTrainMarkers(model,now,mapSettings.grades).map(marker=>({...marker,key:model.key(marker.train)}));
+  if(selection){
+   const {train}=selection;
+   if(!model.segment(train,selection.query.from,selection.query.to)){
+    const adjusted=trainRunQuery(model,train,selection.snapshot.serviceDate);
+    if(adjusted){selection.query=adjusted;selectedTrainMap={train,query:adjusted};}
+   }
+   const snapshot=operationSnapshot(model,train,selection.query,now);
+   const route=routeFor(train);
+   const changed=route!==selection.route;
+   selection.snapshot=snapshot;
+   selection.motion=prepareTrainMotion(route,snapshot);
+   selection.route=route;
+   if(changed)bindSheet();
+  }else if(!sheet.contains(document.activeElement))bindSheet();
+  setLayers();
+  controller.update({closure:incidentClosure(model,now)});
+  timer=setTimeout(refresh,30000);
+ }
+ function visibility(){
+  cancelAnimationFrame(frame);clearTimeout(timer);
+  if(!document.hidden){refresh();loop();}
+ }
+ disposeRailMap=()=>{
+  rememberedRailView={...controller.view(),tracking,selectionKey:selection?.key};
+  cancelAnimationFrame(frame);clearTimeout(timer);cancelFollowPress();cardResize.disconnect();
+  document.removeEventListener('visibilitychange',visibility);
+  controller.destroy();
+ };
+ document.addEventListener('visibilitychange',visibility);
+ $('[data-map-back]').onclick=()=>history.length>1?history.back():go('my');
+ $('[data-map-search-toggle]').onclick=()=>{const form=$('#rail-map-search');form.hidden=!form.hidden;if(!form.hidden)form.elements.query.focus();};
+ $('[data-search-close]').onclick=()=>{$('#rail-map-search').hidden=true;};
+ $('[data-list-reopen]').onclick=()=>{listHidden=false;bindSheet();sheet.querySelector('[data-sheet-level]').focus();};
+ $('[data-map-mode=all]').onclick=clearSelection;
+ $('[data-map-mode=selected]').onclick=()=>{if(!selection)notify('지도에서 열차를 선택하세요.');else{setTracking('off');fitSelection();}};
+ $('#rail-map-search').onsubmit=event=>{
+  event.preventDefault();
+  if(tracking==='locked')return;
+  const value=event.target.elements.query.value.trim(),name=value.replace(/역$/,'');
+  if(!value)return;
+  const station=network.stations.find(record=>record.name===name&&!record.mapOnly);
+  if(station){setTracking('off');controller.focus(station.coord,10);event.target.hidden=true;return;}
+  const compact=value.replace(/\s+/g,'').toLowerCase();
+  const train=model.trains.find(item=>String(item.no).toLowerCase()===compact||`${item.grade}${item.no}`.replace(/\s+/g,'').toLowerCase()===compact);
+  if(train){selectTrain(train,null,true);event.target.hidden=true;return;}
+  notify('일치하는 역 또는 열차를 찾지 못했습니다.');
+ };
+ bindSheet();
+ if(selectedTrainMap){
+  const {train,query}=selectedTrainMap,restore=saved?.selectionKey===model.key(train);
+  selectTrain(train,null,!restore,query);
+  if(restore&&saved.tracking!=='off')setTracking(saved.tracking);
+ }
+ visibility();
 }
+
 function stationPage(route){
  const directory=new Map(model.stationRecords.map(record=>[record.name,record]));
  for(const record of buildRailNetwork(model).stations){
@@ -498,7 +667,7 @@ dialog.addEventListener('close',()=>{openIncidentId=null;refreshIncidentPhase();
 
 function render() {
   const route=location.hash.slice(1)||'home';
-  disposeInventory();disposeRailMap();disposeRailMap=()=>{};clearTimeout(railMapTimer);
+  disposeInventory();disposeRailMap();disposeRailMap=()=>{};
   shell(route);
   document.querySelectorAll('[data-nav]').forEach(a=>{const current=a.dataset.nav===(['complete','boarding'].includes(route)?'tickets':['passes','board','tour-routes','tour-product','tour-itinerary'].includes(route)?'travel':isStationRoute(route)?'stations':['search','results','route-details','seats','passengers','review'].includes(route)?'home':route.startsWith('settings')||['rail-map','train-map'].includes(route)?'my':route);if(current)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
   try {({boarding:()=>boarding.render(),home:searchPage,search:searchPage,results:resultPage,'route-details':routeDetailPage,seats:seatsPage,passengers:passengerPage,review:reviewPage,complete:completePage,tickets:ticketsPage,travel:travelPage,'tour-routes':tourRoutesPage,'tour-product':tourProductPage,'tour-itinerary':tourItineraryPage,passes:passesPage,board:boardPage,my:myPage,settings:settingsPage,'settings-search':settingsSearchPage,'settings-station-timetable':settingsStationTimetablePage,'settings-seat':settingsSeatPage,'settings-routes':settingsRoutesPage,'settings-alerts':settingsAlertsPage,'settings-boarding':settingsBoardingPage,'settings-appearance':settingsAppearancePage,'settings-data':settingsDataPage,'settings-privacy':settingsPrivacyPage,'settings-about':settingsAboutPage,'settings-map':settingsMapPage,'rail-map':railMapPage,stations:()=>stationPage(route),'stations-nearby':()=>stationPage(route),'station-info':()=>stationPage(route),'station-timetable':()=>stationPage(route),'train-map':trainMapPage}[route]||searchPage)();document.title=`${['home','search'].includes(route)?'레일링크 · 열차 예매':main.querySelector('h2')?.textContent||'레일링크'} · RailLink`;}

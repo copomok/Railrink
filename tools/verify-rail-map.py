@@ -43,12 +43,11 @@ with tempfile.TemporaryDirectory(prefix='rail-map-') as directory:
    page.wait_for_function("Number(document.querySelector('#rail-map-canvas').dataset.zoom)<6.1")
    assert page.locator('[data-list-reopen]').is_visible()
    page.locator('[data-map-search-toggle]').click();page.locator('#rail-map-search input').fill('2038');page.locator('#rail-map-search button[type="submit"]').click()
-   page.wait_for_selector('#rail-map-canvas .rail-selected-path',timeout=60000);page.wait_for_selector('.rail-sheet-primary h3')
-   assert '2038' in page.locator('.rail-sheet-primary h3').inner_text();assert page.url.endswith('#rail-map')
+   page.wait_for_selector('#rail-map-canvas .rail-selected-path',timeout=60000);page.wait_for_selector('.trainDetails')
+   assert '2038' in page.locator('.trainDetails').get_attribute('aria-label');assert page.url.endswith('#rail-map')
    point_count=page.locator('#rail-map-canvas .rail-selected-path').first.get_attribute('points').count(' ')+1;assert point_count>10
-   assert '시간표 기준 예상 위치' in page.locator('#rail-train-sheet').inner_text();assert '확인 불가' in page.locator('#rail-train-sheet').text_content()
-   page.locator('[data-sheet-level]').click();assert page.locator('#rail-train-sheet').get_attribute('data-level')=='middle'
-   page.locator('[data-sheet-close]').click();assert page.locator('#rail-train-sheet').is_hidden();page.locator('[data-selected-reopen]').click();assert page.locator('#rail-train-sheet').is_visible()
+   assert '시간표 기준 예상 위치' in page.locator('#rail-train-sheet').text_content();assert '확인 불가' in page.locator('#rail-train-sheet').text_content()
+   page.locator('[data-sheet-close]').click();assert page.locator('.trainCard').count()==0
    page.locator('#rail-map-canvas').evaluate("element=>element.dataset.instance='kept'")
    page.locator('[data-map-mode="all"]').click();assert page.locator('#rail-map-canvas').get_attribute('data-instance')=='kept'
    page.locator('[data-map-home]').click()
@@ -65,12 +64,12 @@ with tempfile.TemporaryDirectory(prefix='rail-map-') as directory:
    assert canvas_locator.get_attribute('data-zoom')==zoom
    assert canvas_locator.get_attribute('data-center')==center
    for train_number in ['2038','8039','1142','1198','701','1062','8022','1241']:
-    page.locator('[data-map-search-toggle]').click();page.locator('#rail-map-search input').fill(train_number);page.locator('#rail-map-search button[type="submit"]').click();page.wait_for_function("number=>document.querySelector('.rail-sheet-primary h3')?.textContent.includes(number)",arg=train_number);assert page.locator('#rail-map-canvas .rail-selected-path').count()>0;assert '확인 불가' in page.locator('#rail-train-sheet').text_content()
+    page.locator('[data-map-search-toggle]').click();page.locator('#rail-map-search input').fill(train_number);page.locator('#rail-map-search button[type="submit"]').click();page.wait_for_function("number=>document.querySelector('.trainDetails')?.getAttribute('aria-label').includes(number)",arg=train_number);assert page.locator('#rail-map-canvas .rail-selected-path').count()>0;assert '확인 불가' in page.locator('#rail-train-sheet').text_content()
    for number in ['1234','5354','1082','1396','1845','630','1311','1312','4401','4402']:
     page.locator('[data-map-search-toggle]').click()
     page.locator('#rail-map-search input').fill(number)
     page.locator('#rail-map-search button[type="submit"]').click()
-    page.wait_for_function("number=>document.querySelector('.rail-sheet-primary h3')?.textContent.includes(number)",arg=number)
+    page.wait_for_function("number=>document.querySelector('.trainDetails')?.getAttribute('aria-label').includes(number)",arg=number)
     assert '시간표 기준 예상 위치' in page.locator('#rail-train-sheet').text_content()
     expected_missing='0'
     assert f'{expected_missing}개 구간 확인 불가' in page.locator('#rail-train-sheet').text_content()
@@ -92,7 +91,7 @@ with tempfile.TemporaryDirectory(prefix='rail-map-') as directory:
    centers=station_centers()
    assert set(centers)=={'목포','남악','일로'},centers
    map_search('1921')
-   page.wait_for_function("document.querySelector('.rail-sheet-primary h3')?.textContent.includes('1921')")
+   page.wait_for_function("document.querySelector('.trainDetails')?.getAttribute('aria-label').includes('1921')")
    map_search('남악')
    page.wait_for_function("document.querySelector('#rail-map-canvas').dataset.zoom==='10.000'")
    page.wait_for_function("center=>document.querySelector('#rail-map-canvas').dataset.center===center",arg=center)
@@ -103,7 +102,7 @@ with tempfile.TemporaryDirectory(prefix='rail-map-') as directory:
    page.screenshot(path=str(out/'04-mokpo-stops.png'))
    for number,station,artifact in [('481','서대전','05-sejong-approach.png'),('1166','순천','06-suncheon-approach.png')]:
     map_search(number)
-    page.wait_for_function("number=>document.querySelector('.rail-sheet-primary h3')?.textContent.includes(number)",arg=number)
+    page.wait_for_function("number=>document.querySelector('.trainDetails')?.getAttribute('aria-label').includes(number)",arg=number)
     map_search(station)
     page.locator(f'[data-map-station="{station}"]').wait_for()
     assert page.locator('.rail-selected-path').count() >= 2
@@ -126,6 +125,7 @@ with tempfile.TemporaryDirectory(prefix='rail-map-') as directory:
    pc.wait_for_function("document.querySelector('#rail-map-canvas').dataset.zoom==='6.500'")
    assert pc_canvas.bounding_box()['width']==1440
    pc.screenshot(path=str(out/'03-desktop-train-map.png'),full_page=False)
+   page.close();desktop.close()
    incident=context.new_page();incident.on('pageerror',lambda error:errors.append(str(error)))
    incident.clock.install(time=datetime.datetime(2026,12,5,1,29,55,tzinfo=datetime.timezone.utc))
    incident.goto('http://127.0.0.1:4196/Railrink/#rail-map')
@@ -141,13 +141,14 @@ with tempfile.TemporaryDirectory(prefix='rail-map-') as directory:
    incident.locator('[data-map-search-toggle]').click()
    incident.locator('#rail-map-search input').fill('1245')
    incident.locator('#rail-map-search [type=submit]').click()
-   assert '운휴' in incident.locator('.rail-sheet-primary').inner_text()
+   incident.get_by_text('사고 운휴',exact=True).wait_for()
    assert incident.locator('.rail-train-marker.selected').count()==0
    incident.clock.set_system_time(datetime.datetime(2026,12,5,9,30,tzinfo=datetime.timezone.utc))
    incident.clock.fast_forward(35000)
    incident.locator('line.rail-incident-closure[aria-label*=회인]').wait_for(state='detached')
    assert incident.locator('.rail-incident-banner').count()==0
-   assert '운휴' in incident.locator('.rail-sheet-primary').inner_text()
+   incident.get_by_text('사고 운휴',exact=True).wait_for()
+   incident.close()
    booking=context.new_page();booking.on('pageerror',lambda error:errors.append(str(error)))
    booking.clock.install(time=datetime.datetime(2026,12,5,1,31,tzinfo=datetime.timezone.utc))
    booking.goto('http://127.0.0.1:4196/Railrink/')
@@ -177,10 +178,12 @@ with tempfile.TemporaryDirectory(prefix='rail-map-') as directory:
    booking.get_by_label('예매 불가능 열차 제외').uncheck()
    booking.locator('#query-options-form [type=submit]').click()
    assert cancelled.is_visible()
+   booking.close()
    notices=context.new_page();notices.on('pageerror',lambda error:errors.append(str(error)))
    notices.clock.install(time=datetime.datetime(2026,12,5,9,19,50,tzinfo=datetime.timezone.utc))
-   notices.goto('http://127.0.0.1:4196/Railrink/#home')
+   notices.goto('http://127.0.0.1:4196/Railrink/#home',wait_until='domcontentloaded',timeout=60000)
    banner=notices.locator('.rail-incident-banner')
+   banner.wait_for(timeout=60000)
    assert '회인–수한' in banner.inner_text()
    notices.clock.run_for(10000)
    assert '회덕–대전' in banner.inner_text()
