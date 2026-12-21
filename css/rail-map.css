@@ -211,3 +211,17 @@ body[data-screen="rail-map"] main{height:100%;overflow:hidden}
 
 .rail-route-next circle {stroke-width:3.5px}
 [data-theme=dark] .rail-live-modes button[aria-selected=false] {color:#e8eef7}
+
+.rail-live-header [data-map-back] {justify-self:center}
+.rail-live-header svg {display:block;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.rail-map-overlay .rail-train-marker:focus {outline:none}
+.rail-map-overlay .rail-train-marker:focus-visible circle:not(.rail-marker-hit) {stroke:#152237;stroke-width:2.5px}
+[data-theme=dark] .rail-map-overlay .rail-train-marker:focus-visible circle:not(.rail-marker-hit) {stroke:#e2edff}
+.rail-train-marker.selected circle:not(.rail-marker-hit) {filter:none}
+.trainHeading {padding:0 8px 0 16px}
+.trainDetails {gap:5px;font-size:.85rem}
+.trainDetails span {font-size:.75rem;padding:2px 5px}
+.trainDetails > svg {width:13px;height:13px;stroke-linecap:round;stroke-linejoin:round}
+.trainClose {flex:0 0 44px;padding:0;background:transparent;position:relative;z-index:0}
+.trainClose::before {content:"";position:absolute;inset:6px;border-radius:50%;background:var(--bg);z-index:-1}
+.trainClose svg {display:block;stroke-linecap:round}

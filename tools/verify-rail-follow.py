@@ -34,6 +34,11 @@ with tempfile.TemporaryDirectory(prefix='rail-follow-') as directory:
                 const m = [...document.querySelectorAll('.rail-train-marker')].find(el=>el.getBBox().width>0);
                 m.dispatchEvent(new MouseEvent('click',{bubbles:true}));
             }""")
+            back = page.get_by_role('button', name='뒤로가기')
+            hit = back.bounding_box()
+            glyph = back.locator('svg').bounding_box()
+            assert abs((hit['x'] + hit['width']/2) - (glyph['x'] + glyph['width']/2)) <= 1
+            assert abs((hit['y'] + hit['height']/2) - (glyph['y'] + glyph['height']/2)) <= 1
             card = page.locator('.trainCard')
             follow = card.locator('.trainFollow')
             card.locator('.trainProgress strong').wait_for(timeout=15000)
@@ -92,6 +97,18 @@ with tempfile.TemporaryDirectory(prefix='rail-follow-') as directory:
                 ]})
             page.wait_for_function("Number(document.querySelector('#rail-map-canvas').dataset.zoom)>6.5")
             assert follow.get_attribute('data-locked') == 'true'
+            page.wait_for_function(centering)
+            page.locator('[data-map-zoom=in]').evaluate(
+                'button => { for (let step=0;step<20;step++) button.click(); }')
+            page.wait_for_function("document.querySelector('#rail-map-canvas').dataset.zoom==='19.000'")
+            page.wait_for_function(centering)
+            assert page.locator('.rail-source-track').count() == 1
+            assert page.locator('.rail-train-marker.selected').evaluate(
+                "marker => getComputedStyle(marker).outlineStyle === 'none'")
+            page.screenshot(path=out / 'follow-max-zoom-412.png')
+            page.locator('[data-map-zoom=out]').evaluate(
+                'button => { for (let step=0;step<11;step++) button.click(); }')
+            page.wait_for_function("document.querySelector('#rail-map-canvas').dataset.zoom==='8.000'")
             page.wait_for_function(centering)
             follow.click()
             assert follow.get_attribute('aria-pressed') == 'false'

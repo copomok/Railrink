@@ -267,8 +267,13 @@ export function mercatorCoordinate(point,zoom){
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const lineColor=name=>{let hash=0;for(const char of String(name))hash=(hash*31+char.codePointAt(0))|0;return `hsl(${Math.abs(hash)%360} 62% 46%)`;};
 
+// Metro caps its geographic projection at 370,000 px per degree (approximately zoom 19).
+const MAX_MAP_ZOOM=19;
+const MAX_TILE_ZOOM=18;
+const clampMapZoom=zoom=>Math.max(5,Math.min(MAX_MAP_ZOOM,zoom));
+
 export function mountRailMap(host,options){
- let state={center:options.center||{lat:36.1,lon:127.8},zoom:Math.max(5,Math.min(12,options.zoom||6)),network:options.network,paths:options.paths||[],selectedStops:options.selectedStops||[],selectedColor:options.selectedColor,markers:options.markers||[],settings:{tracks:true,stationNames:true,background:true,...options.settings}};
+ let state={center:options.center||{lat:36.1,lon:127.8},zoom:clampMapZoom(options.zoom||6),network:options.network,paths:options.paths||[],selectedStops:options.selectedStops||[],selectedColor:options.selectedColor,markers:options.markers||[],settings:{tracks:true,stationNames:true,background:true,...options.settings}};
  host.classList.add('rail-map-engine');host.innerHTML='<div class="rail-map-tiles" aria-hidden="true"></div><svg class="rail-map-overlay" role="group" aria-label="NIMBIRAIL 철도 지도"></svg><div class="rail-map-controls"><button type="button" data-map-zoom="in" aria-label="지도 확대">＋</button><button type="button" data-map-zoom="out" aria-label="지도 축소">−</button><button type="button" data-map-home aria-label="전국 보기">⌾</button></div><span class="rail-map-scale"></span><a class="rail-map-attribution" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>';
  const tiles=host.querySelector('.rail-map-tiles'),svg=host.querySelector('.rail-map-overlay'),scale=host.querySelector('.rail-map-scale');
  svg.innerHTML='<g class="rail-map-static"></g><g class="rail-map-trains"></g>';
@@ -281,7 +286,23 @@ export function mountRailMap(host,options){
  const schedule=()=>{if(!frame)frame=requestAnimationFrame(render);};
  const attr=(element,name,value)=>{if(element.getAttribute(name)!==value)element.setAttribute(name,value);};
  const screen=(coord,center,width,height)=>{const p=mercatorPoint(coord,state.zoom);return {x:p.x-center.x+width/2,y:p.y-center.y+height/2};};
- const geometry=()=>{const source=state.network.renderGeometry||state.network.geometry;if(geometrySource!==source){geometrySource=source;projectedGeometry=(geometrySource||[]).map(path=>path.map(([lon,lat])=>mercatorPoint({lat,lon},0)));}return projectedGeometry;};
+ const geometry=()=>{
+  const source=state.network.renderGeometry||state.network.geometry;
+  if(geometrySource!==source){
+   geometrySource=source;
+   projectedGeometry=(source||[]).filter(path=>path.length>1).map(path=>{
+    let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
+    const points=path.map(([lon,lat])=>{
+     const point=mercatorPoint({lat,lon},0);
+     left=Math.min(left,point.x);right=Math.max(right,point.x);
+     top=Math.min(top,point.y);bottom=Math.max(bottom,point.y);
+     return point;
+    });
+    return {left,right,top,bottom,points};
+   });
+  }
+  return projectedGeometry;
+ };
  function render(){
   frame=0;
   if(destroyed)return;
@@ -290,7 +311,7 @@ export function mountRailMap(host,options){
    const point=mercatorPoint(state.target,state.zoom),room=options.visibleHeight?.()??height;
    state.center=mercatorCoordinate({x:point.x,y:point.y+(height-Math.min(room,height))/2},state.zoom);
   }
-  const viewCenter=mercatorPoint(state.center,state.zoom),center=viewCenter,worldScale=2**state.zoom,tileZoom=Math.floor(state.zoom),tileScale=2**(state.zoom-tileZoom),tileSize=256*tileScale,worldTiles=2**tileZoom;
+  const viewCenter=mercatorPoint(state.center,state.zoom),center=viewCenter,worldScale=2**state.zoom,tileZoom=Math.min(MAX_TILE_ZOOM,Math.floor(state.zoom)),tileScale=2**(state.zoom-tileZoom),tileSize=256*tileScale,worldTiles=2**tileZoom;
   const viewportChanged=!paintedViewport||[width,height,state.zoom,center.x,center.y,state.settings.background].some((value,index)=>value!==paintedViewport[index]);
   if(viewportChanged){
   paintedViewport=[width,height,state.zoom,center.x,center.y,state.settings.background];
@@ -303,12 +324,12 @@ export function mountRailMap(host,options){
     for(let y=minY;y<=maxY;y++)for(let x=minX;x<=maxX;x++){
      if(y<0||y>=worldTiles)continue;
      const tx=(x%worldTiles+worldTiles)%worldTiles;
-     html.push(`<img src="https://tile.openstreetmap.org/${tileZoom}/${tx}/${y}.png" alt="" style="left:${x*256}px;top:${y*256}px" referrerpolicy="no-referrer">`);
+     html.push(`<img src="https://tile.openstreetmap.org/${tileZoom}/${tx}/${y}.png" alt="" style="left:${(x-minX)*256}px;top:${(y-minY)*256}px" referrerpolicy="no-referrer">`);
     }
     tiles.innerHTML=html.join('');
     tileRange=range;
    }
-   tiles.style.transform=`translate(${width/2-center.x}px,${height/2-center.y}px) scale(${tileScale})`;
+   tiles.style.transform=`translate(${width/2+minX*tileSize-center.x}px,${height/2+minY*tileSize-center.y}px) scale(${tileScale})`;
   }else if(tileRange){tiles.innerHTML='';tileRange='';}
   tiles.hidden=!state.settings.background;
   host.querySelector('.rail-map-attribution').hidden=!state.settings.background;
@@ -319,7 +340,16 @@ export function mountRailMap(host,options){
   cachedView={center:viewCenter,zoom:state.zoom,width,height};
   staticDirty=false;
   const visible=point=>point.x>-pad&&point.y>-pad&&point.x<width+pad&&point.y<height+pad,parts=[],labelCells=new Set(),labelCell=point=>`${Math.floor(point.x/88)},${Math.floor(point.y/34)}`;
-  if(state.settings.tracks&&state.network.geometry?.length){const commands=[];for(const path of geometry()){if(path.length<2)continue;let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;for(const point of path){const x=point.x*worldScale-center.x+width/2,y=point.y*worldScale-center.y+height/2;minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);}if(maxX<-pad||minX>width+pad||maxY<-pad||minY>height+pad)continue;commands.push(path.map((point,index)=>`${index?'L':'M'}${(point.x*worldScale-center.x+width/2).toFixed(1)} ${(point.y*worldScale-center.y+height/2).toFixed(1)}`).join(''));}if(commands.length)parts.push(`<path class="rail-source-track" d="${commands.join('')}"><title>NIMBY Rails 원본 일반철도 노선도</title></path>`);}
+  if(state.settings.tracks&&state.network.geometry?.length){
+   const left=(center.x-width/2-pad)/worldScale,right=(center.x+width/2+pad)/worldScale;
+   const top=(center.y-height/2-pad)/worldScale,bottom=(center.y+height/2+pad)/worldScale;
+   const commands=[];
+   for(const path of geometry()){
+    if(path.right<left||path.left>right||path.bottom<top||path.top>bottom)continue;
+    commands.push(path.points.map((point,index)=>`${index?'L':'M'}${(point.x*worldScale-center.x+width/2).toFixed(1)} ${(point.y*worldScale-center.y+height/2).toFixed(1)}`).join(''));
+   }
+   if(commands.length)parts.push(`<path class="rail-source-track" d="${commands.join('')}"><title>NIMBY Rails 원본 일반철도 노선도</title></path>`);
+  }
   else if(state.settings.tracks)for(const edge of state.network.edges){const a=screen(edge.a.coord,center,width,height),b=screen(edge.b.coord,center,width,height);if(!visible(a)&&!visible(b)&&((a.x<0&&b.x<0)||(a.x>width&&b.x>width)||(a.y<0&&b.y<0)||(a.y>height&&b.y>height)))continue;const primary=[...edge.lines][0];parts.push(`<line class="rail-network-edge" x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}" style="--line-color:${lineColor(primary)}"><title>${escapeHtml([...edge.lines].join(' · '))}</title></line>`);}
   const color=escapeHtml(state.selectedColor||'#176cf4');
   for(const path of state.paths){
@@ -406,7 +436,7 @@ export function mountRailMap(host,options){
  const local=(x,y)=>{const box=host.getBoundingClientRect();return {x:x-box.left-host.clientWidth/2,y:y-box.top-host.clientHeight/2};};
  const anchorAt=(offset)=>{const center=mercatorPoint(state.center,state.zoom);return mercatorCoordinate({x:center.x+offset.x,y:center.y+offset.y},state.zoom);};
  const setView=(zoom,anchor,offset)=>{
-  state.zoom=Math.max(5,Math.min(12,zoom));
+  state.zoom=clampMapZoom(zoom);
   const point=mercatorPoint(anchor,state.zoom);
   state.center=mercatorCoordinate({x:point.x-offset.x,y:point.y-offset.y},state.zoom);
   schedule();
@@ -419,7 +449,12 @@ export function mountRailMap(host,options){
   if(station)options.onStation?.(station.dataset.mapStation);
   if(train)options.onTrain?.(train.dataset.mapTrain);
  };
- svg.addEventListener('click',event=>{if(!moved)activate(event.target);});
+ svg.addEventListener('click',event=>{
+  if(moved)return;
+  const marker=event.target.closest('[data-map-train]');
+  if(event.detail>0&&marker&&marker===document.activeElement)marker.blur();
+  activate(event.target);
+ });
  svg.addEventListener('keydown',event=>{if(!['Enter',' '].includes(event.key))return;event.preventDefault();activate(event.target);});
  host.addEventListener('wheel',event=>{
   if(!event.deltaY)return;
@@ -484,5 +519,5 @@ export function mountRailMap(host,options){
  },
  update(next){
   for(const key of ['paths','selectedStops','selectedColor','nextStop','closure','settings'])if(key in next&&next[key]!==state[key])staticDirty=true;
-  state={...state,...next,settings:{...state.settings,...next.settings}};schedule();},focus(coord,zoom=Math.max(state.zoom,9)){if(validCoord(coord)){state.center={lat:+coord.lat,lon:+coord.lon};state.zoom=zoom;schedule();}},fit(coords,padding={top:70,right:40,bottom:175,left:40}){const valid=coords.filter(validCoord);if(!valid.length)return;const base=valid.map(coord=>mercatorPoint(coord,0)),minX=Math.min(...base.map(point=>point.x)),maxX=Math.max(...base.map(point=>point.x)),minY=Math.min(...base.map(point=>point.y)),maxY=Math.max(...base.map(point=>point.y)),width=Math.max(120,host.clientWidth-padding.left-padding.right),height=Math.max(120,host.clientHeight-padding.top-padding.bottom),zoom=Math.max(5,Math.min(11,Math.floor(Math.log2(Math.min(width/Math.max(.000001,maxX-minX),height/Math.max(.000001,maxY-minY))))));state.zoom=zoom;state.center=mercatorCoordinate({x:(minX+maxX)/2*2**zoom+(padding.right-padding.left)/2,y:(minY+maxY)/2*2**zoom+(padding.bottom-padding.top)/2},zoom);schedule();},destroy(){destroyed=true;cancelAnimationFrame(frame);observer.disconnect();host.innerHTML='';host.classList.remove('rail-map-engine');}};
+  state={...state,...next,settings:{...state.settings,...next.settings}};schedule();},focus(coord,zoom=Math.max(state.zoom,9)){if(validCoord(coord)){state.center={lat:+coord.lat,lon:+coord.lon};state.zoom=clampMapZoom(zoom);schedule();}},fit(coords,padding={top:70,right:40,bottom:175,left:40}){const valid=coords.filter(validCoord);if(!valid.length)return;const base=valid.map(coord=>mercatorPoint(coord,0)),minX=Math.min(...base.map(point=>point.x)),maxX=Math.max(...base.map(point=>point.x)),minY=Math.min(...base.map(point=>point.y)),maxY=Math.max(...base.map(point=>point.y)),width=Math.max(120,host.clientWidth-padding.left-padding.right),height=Math.max(120,host.clientHeight-padding.top-padding.bottom),zoom=Math.max(5,Math.min(11,Math.floor(Math.log2(Math.min(width/Math.max(.000001,maxX-minX),height/Math.max(.000001,maxY-minY))))));state.zoom=zoom;state.center=mercatorCoordinate({x:(minX+maxX)/2*2**zoom+(padding.right-padding.left)/2,y:(minY+maxY)/2*2**zoom+(padding.bottom-padding.top)/2},zoom);schedule();},destroy(){destroyed=true;cancelAnimationFrame(frame);observer.disconnect();host.innerHTML='';host.classList.remove('rail-map-engine');}};
 }
