@@ -1,4 +1,4 @@
-const CACHE='raillink-20261220-map-zoom';
+const CACHE='raillink-20261221-track-alignment';
 const SHELL=['./','./index.html',/* APP_ASSETS */];
 const allowed=url=>url.origin===self.location.origin&&(url.pathname.startsWith(new URL('./',self.location).pathname)||url.pathname.startsWith('/NIMBYRAILTABLE/'));
 self.addEventListener('notificationclick',event=>{

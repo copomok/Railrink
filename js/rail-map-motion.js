@@ -1,3 +1,5 @@
+import {mercatorCoordinate,mercatorPoint} from './rail-map.js';
+
 // Adapted from NIMBYRAILMETRO geometry.mjs at e87348b. These timestamps are milliseconds.
 export function travelProgress(start,end,time){
  if(time<=start)return 0;
@@ -20,26 +22,38 @@ export function prepareTrainMotion(route,snapshot){
  const names=stops.map(stop=>stationName(stop.s));
  const signature=JSON.stringify(names);
  const cached=routeDistances.get(route);
- if(cached?.signature===signature)return {stops,legs:cached.legs};
+ if(cached?.signature===signature)return {stops,legs:cached.legs,disconnectedStops:cached.disconnectedStops};
  let pathIndex=0,pointIndex=0;
  const anchors=names.map(name=>{
   for(let path=pathIndex;path<route.paths.length;path++){
    const start=path===pathIndex?pointIndex:0;
    const point=route.paths[path].findIndex((item,index)=>index>=start&&item.stop&&item.name===name);
-   if(point>=0){pathIndex=path;pointIndex=point+1;return {path,point};}
+   if(point>=0){
+    pathIndex=path;pointIndex=point+1;
+    return {incoming:{path,point},outgoing:point===route.paths[path].length-1&&
+      route.paths[path+1]?.[0]?.name===name?{path:path+1,point:0}:{path,point}};
+   }
   }
   return null;
  });
  const legs=stops.slice(1).map((next,index)=>{
-  const from=anchors[index],to=anchors[index+1];
+  const from=anchors[index]?.outgoing,to=anchors[index+1]?.incoming;
   if(!from||!to||from.path!==to.path||[stops[index],next].some(stop=>route.incompleteStations?.includes(stationName(stop.s))))return null;
-  const points=route.paths[from.path].slice(from.point,to.point+1).map(point=>point.coord);
+  const vertices=route.paths[from.path].slice(from.point,to.point+1);
+  const points=vertices.map(point=>point.coord),unconfirmed=vertices.map(point=>Boolean(point.unconfirmedEdge));
+  const projected=points.map(point=>mercatorPoint(point,0));
   const lengths=[0];
   for(let i=1;i<points.length;i++)lengths.push(lengths.at(-1)+distance(points[i-1],points[i]));
-  return points.length>1&&lengths.at(-1)>0?{points,lengths}:null;
+  return points.length>1&&lengths.at(-1)>0?{points,projected,lengths,unconfirmed}:null;
  });
- routeDistances.set(route,{signature,legs});
- return {stops,legs};
+ const disconnectedStops=anchors.map(anchor=>{
+  if(!anchor||anchor.incoming.path===anchor.outgoing.path)return false;
+  const a=route.paths[anchor.incoming.path][anchor.incoming.point].coord;
+  const b=route.paths[anchor.outgoing.path][anchor.outgoing.point].coord;
+  return a.lon!==b.lon||a.lat!==b.lat;
+ });
+ routeDistances.set(route,{signature,legs,disconnectedStops});
+ return {stops,legs,disconnectedStops};
 }
 
 export function trainMotionAt(motion,time,phase='running'){
@@ -51,17 +65,19 @@ export function trainMotionAt(motion,time,phase='running'){
  const progress=travelProgress(start,end,time);
  const leg=legs[index];
  let coord=null;
- if(leg&&phase==='running'){
+ if(leg&&phase==='running'&&!(time<=start&&motion.disconnectedStops[index])){
   const target=progress*leg.lengths.at(-1);
   let lo=0,hi=leg.points.length-1;
   while(hi-lo>1){
    const mid=(hi+lo)>>1;
    if(leg.lengths[mid]<=target)lo=mid;else hi=mid;
   }
-  const a=leg.points[lo],b=leg.points[hi];
   const fraction=(target-leg.lengths[lo])/(leg.lengths[hi]-leg.lengths[lo]||1);
-  coord={lat:a.lat+(b.lat-a.lat)*fraction,lon:a.lon+(b.lon-a.lon)*fraction,
-   heading:Math.atan2(a.lat-b.lat,(b.lon-a.lon)*Math.cos((a.lat+b.lat)*Math.PI/360))*180/Math.PI};
+  const p=leg.projected[lo],q=leg.projected[hi];
+  const position=fraction===0?leg.points[lo]:fraction===1?leg.points[hi]:
+   mercatorCoordinate({x:p.x+(q.x-p.x)*fraction,y:p.y+(q.y-p.y)*fraction},0);
+  if(!leg.unconfirmed[hi])coord={...position,
+   heading:Math.atan2(q.y-p.y,q.x-p.x)*180/Math.PI};
  }
  return {index,from,next,progress,coord,eta:Math.max(0,Math.ceil((end-time)/60000)),arrival:end,
   state:phase==='cancelled'?'사고 운휴':phase==='before'?'운행 전':phase==='done'?'운행 종료':

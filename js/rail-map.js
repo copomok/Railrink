@@ -2,7 +2,7 @@ import {addDays,kstDate} from './model.js';
 import {operationPosition,operationSnapshot} from './operations.js';
 import {railServiceDate} from './railway-time.js';
 
-const networkCache=new WeakMap(),routingGraphCache=new WeakMap();
+const networkCache=new WeakMap(),routingGraphCache=new WeakMap(),sourceEdgeCache=new WeakMap();
 const validCoord=value=>value&&Number.isFinite(+value.lat)&&Number.isFinite(+value.lon)&&Math.abs(+value.lat)<=85&&Math.abs(+value.lon)<=180;
 const cleanName=value=>String(value||'').replace(/역$/,'').trim();
 const edgeKey=(a,b)=>a<b?`${a}\u0000${b}`:`${b}\u0000${a}`;
@@ -25,7 +25,7 @@ function representativeGeometry(raw){
 // while placing that vertex on the verified running line between its neighbors.
 function smoothStationApproaches(path){
  const points=path.map(point=>({...point,coord:{...point.coord}}));
- for(let index=1;index<points.length-1;index++){const point=points[index];if(!point.name)continue;const before=points[index-1].coord,after=points[index+1].coord,incoming=distanceKm(before,point.coord),outgoing=distanceKm(point.coord,after),gap=distanceKm(before,after),travel=incoming+outgoing;if(incoming>.8||outgoing>.8||gap>.3||travel<gap*2+.05)continue;point.coord={lat:(before.lat+after.lat)/2,lon:(before.lon+after.lon)/2};}
+ for(let index=1;index<points.length-1;index++){const point=points[index];if(!point.name||point.fixedAnchor)continue;const before=points[index-1].coord,after=points[index+1].coord,incoming=distanceKm(before,point.coord),outgoing=distanceKm(point.coord,after),gap=distanceKm(before,after),travel=incoming+outgoing;if(incoming>.8||outgoing>.8||gap>.3||travel<gap*2+.05)continue;point.coord={lat:(before.lat+after.lat)/2,lon:(before.lon+after.lon)/2};}
  return points;
 }
 const stationAliases=new Map([
@@ -96,7 +96,7 @@ function stationRoute(model,from,to,line='',grade=''){
  const variants=[...(model.data.mainlineMap?.routeVariants||[]).filter(item=>item.grade===grade||(!item.grade&&wanted.has(item.line))),...(model.data.mainlineMap?.passThroughVariants||[]).filter(item=>item.grades?.includes(grade))].filter(item=>((cleanName(item.from)===start.name&&cleanName(item.to)===end.name)||(cleanName(item.from)===end.name&&cleanName(item.to)===start.name)));
  if(variants.length){const unique=[...new Map(variants.map(item=>[JSON.stringify(item.geometry),item])).values()];if(unique.length!==1)return null;const item=unique[0],forward=cleanName(item.from)===start.name,geometry=(forward?item.geometry:[...item.geometry].reverse()).map(([lon,lat])=>({lat:+lat,lon:+lon}));return {geometry,line:item.line||item.grade||item.grades?.join('·')||line,confirmed:true,preserveEndpoints:item.preserveEndpoints,signature:`variant:${item.sourceVersion}:${item.id||item.lineEntityIds?.join(',')||''}`};}
  const candidates=[];
- for(const route of model.data.mainlineMap?.routes||[]){const names=route.stations.map(station=>cleanName(station.name)),starts=names.flatMap((name,index)=>name===start.name?[index]:[]),ends=names.flatMap((name,index)=>name===end.name?[index]:[]);for(const a of starts)for(const b of ends){if(a===b)continue;const low=Math.min(a,b),high=Math.max(a,b),kinds=route.representativeKinds||[],raw=route.segments.slice(low,high).map((segment,index)=>route.routeSegments?.[low+index]||segment||(kinds[low+index]==='representative'?route.displaySegments?.[low+index]:null));if(raw.length!==high-low||raw.some(segment=>!segment||segment.length<2))continue;const representative=kinds.slice(low,high).some(kind=>kind==='representative')||route.segments.slice(low,high).some((segment,index)=>!segment&&!route.routeSegments?.[low+index]),confirmed=kinds.slice(low,high).some(kind=>kind==='route-confirmed');let segments=raw.map((segment,index)=>kinds[low+index]==='representative'?representativeGeometry(segment):segment.map(([lon,lat])=>({lat:+lat,lon:+lon})));if(a>b)segments=segments.reverse().map(segment=>[...segment].reverse());let geometry=[];for(const segment of segments){if(geometry.length&&(geometry.at(-1).lon!==segment[0].lon||geometry.at(-1).lat!==segment[0].lat)){if(!representative&&!confirmed){geometry=[];break;}segment[0]=geometry.at(-1);}geometry.push(...(geometry.length?segment.slice(1):segment));}if(geometry.length>1)candidates.push({geometry,line:route.line,span:high-low,representative,confirmed,signature:confirmed?`route-confirmed:${route.id}:${low}:${high}`:representative?`representative:${JSON.stringify(geometry)}`:JSON.stringify((a>b?[...route.segmentSources.slice(low,high)].reverse():route.segmentSources.slice(low,high)))});}}
+ for(const route of model.data.mainlineMap?.routes||[]){const names=route.stations.map(station=>cleanName(station.name)),starts=names.flatMap((name,index)=>name===start.name?[index]:[]),ends=names.flatMap((name,index)=>name===end.name?[index]:[]);for(const a of starts)for(const b of ends){if(a===b)continue;const low=Math.min(a,b),high=Math.max(a,b),kinds=route.representativeKinds||[],raw=route.segments.slice(low,high).map((segment,index)=>route.routeSegments?.[low+index]||segment||(kinds[low+index]==='representative'?route.displaySegments?.[low+index]:null));if(raw.length!==high-low||raw.some(segment=>!segment||segment.length<2))continue;const representative=kinds.slice(low,high).some(kind=>kind==='representative')||route.segments.slice(low,high).some((segment,index)=>!segment&&!route.routeSegments?.[low+index]),confirmed=kinds.slice(low,high).some(kind=>kind==='route-confirmed');let segments=raw.map((segment,index)=>kinds[low+index]==='representative'?representativeGeometry(segment):segment.map(([lon,lat])=>({lat:+lat,lon:+lon})));if(a>b)segments=segments.reverse().map(segment=>[...segment].reverse());const preserveEndpoints=route.segmentVerification?.slice(low,high).some(item=>item?.preserveEndpoints);let geometry=[];for(const segment of segments){if(geometry.length&&(geometry.at(-1).lon!==segment[0].lon||geometry.at(-1).lat!==segment[0].lat)){if(preserveEndpoints||!representative&&!confirmed){geometry=[];break;}segment[0]=geometry.at(-1);}geometry.push(...(geometry.length?segment.slice(1):segment));}if(geometry.length>1)candidates.push({geometry,line:route.line,span:high-low,representative,confirmed,preserveEndpoints,signature:confirmed?`route-confirmed:${route.id}:${low}:${high}`:representative?`representative:${JSON.stringify(geometry)}`:JSON.stringify((a>b?[...route.segmentSources.slice(low,high)].reverse():route.segmentSources.slice(low,high)))});}}
  const confirmed=candidates.filter(candidate=>candidate.confirmed&&!candidate.representative),basis=confirmed.length?confirmed:candidates,preferred=basis.filter(candidate=>wanted.has(candidate.line)),matching=preferred.length?preferred:basis,minSpan=Math.min(...matching.map(candidate=>candidate.span)),pool=matching.filter(candidate=>candidate.span===minSpan),unique=[...new Map(pool.map(candidate=>[JSON.stringify(candidate.geometry),candidate])).values()];if(unique.length===1)return unique[0];if(candidates.length)return null;return graphStationRoute(model,start,end,wanted);
 }
 
@@ -131,6 +131,40 @@ function incompleteApproach(model,line,from,to){
  return model.data.mainlineMap?.incompleteApproaches?.find(item=>lines.includes(item.line)&&pair===edgeKey(item.from,item.to));
 }
 
+const coordKey=({lon,lat})=>`${lon},${lat}`;
+function sourceEdges(network){
+ if(sourceEdgeCache.has(network))return sourceEdgeCache.get(network);
+ const edges=new Set(),neighbors=new Map();
+ for(const path of network.renderGeometry)for(let i=1;i<path.length;i++){
+  const a=path[i-1],b=path[i],ak=a.join(','),bk=b.join(',');
+  if(ak===bk||edges.has(edgeKey(ak,bk)))continue;
+  edges.add(edgeKey(ak,bk));
+  if(!neighbors.has(ak))neighbors.set(ak,[]);
+  if(!neighbors.has(bk))neighbors.set(bk,[]);
+  neighbors.get(ak).push({lon:b[0],lat:b[1]});
+  neighbors.get(bk).push({lon:a[0],lat:a[1]});
+ }
+ const graph={edges,neighbors};
+ sourceEdgeCache.set(network,graph);
+ return graph;
+}
+
+function supportedSourceEdge(source,a,b){
+ const keyA=coordKey(a),keyB=coordKey(b);
+ if(keyA===keyB||source.edges.has(edgeKey(keyA,keyB)))return true;
+ // A stop may split a source edge. Match an exact endpoint and establish
+ // collinearity in the map projection, allowing only arithmetic round-off.
+ const atA=source.neighbors.get(keyA),atB=source.neighbors.get(keyB);
+ if(!atA&&!atB)return false;
+ const p=mercatorPoint(a,0),q=mercatorPoint(b,0),check=(anchor,point,neighbors)=>neighbors?.some(neighbor=>{
+  const end=mercatorPoint(neighbor,0),dx=end.x-anchor.x,dy=end.y-anchor.y;
+  const u=point.x-anchor.x,v=point.y-anchor.y,length=Math.hypot(dx,dy);
+  const along=(u*dx+v*dy)/length;
+  return along>=0&&along<=length&&Math.abs(u*dy-v*dx)<=length*1e-10;
+ });
+ return check(p,q,atA)||check(q,p,atB)||false;
+}
+
 export function trainTrackRoute(model,train){
  const waypoints=trainGeoPath(model,train),network=buildRailNetwork(model),rawMapped=[];
  for(const waypoint of waypoints){const station=stationFor(network,waypoint.stationName||waypoint.name,waypoint.coord);if(station&&rawMapped.at(-1)?.station!==station)rawMapped.push({...waypoint,station,stationName:station.name,coord:station.coord});}
@@ -156,8 +190,8 @@ export function trainTrackRoute(model,train){
   for(const [partIndex,part] of parts.entries()){
    if(partIndex>0){missingSegments++;finish();}
    const points=part.map(coord=>({coord,stop:false,name:''}));
-   if(partIndex===0)Object.assign(points[0],{stop:from.stop,name:from.name});
-   if(partIndex===parts.length-1)Object.assign(points.at(-1),{stop:to.stop,name:to.name});
+   if(partIndex===0)Object.assign(points[0],{stop:from.stop,name:from.name,fixedAnchor:route.preserveEndpoints});
+   if(partIndex===parts.length-1)Object.assign(points.at(-1),{stop:to.stop,name:to.name,fixedAnchor:route.preserveEndpoints});
    const last=current.at(-1),first=points[0];
    const sameCoord=last?.coord.lon===first.coord.lon&&last?.coord.lat===first.coord.lat;
    if(last&&!sameCoord){
@@ -173,7 +207,15 @@ export function trainTrackRoute(model,train){
  }
  finish();
 
- const smoothedPaths=paths.map(smoothStationApproaches);return {paths:smoothedPaths,missingSegments,fallbackSegments,confirmedSegments,incompleteStations:[...incompleteStations],matched:paths.length>0&&missingSegments===0&&!incompleteStations.size,verified:paths.length>0&&missingSegments===0&&fallbackSegments===0&&!incompleteStations.size,waypoints};
+ const smoothedPaths=paths.map(smoothStationApproaches);
+ if(network.source.exactTrackGeometry){
+  const source=sourceEdges(network);
+  for(const path of smoothedPaths)for(let i=1;i<path.length;i++){
+   const point=path[i];
+   if(!supportedSourceEdge(source,path[i-1].coord,point.coord))point.unconfirmedEdge=true;
+  }
+ }
+ return {paths:smoothedPaths,missingSegments,fallbackSegments,confirmedSegments,incompleteStations:[...incompleteStations],matched:paths.length>0&&missingSegments===0&&!incompleteStations.size,verified:paths.length>0&&missingSegments===0&&fallbackSegments===0&&!incompleteStations.size,waypoints};
 }
 
 export function stationServices(model,name){
@@ -355,8 +397,15 @@ export function mountRailMap(host,options){
   for(const path of state.paths){
    if(path.length<2)continue;
    const points=path.map(point=>screen(point.coord,center,width,height));
-   const vertices=points.map(p=>`${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ');
-   parts.push(`<polyline class="rail-selected-outline" points="${vertices}"></polyline><polyline class="rail-selected-path" points="${vertices}" style="--train-color:${color}"></polyline>`);
+   let start=0;
+   for(let end=2;end<=path.length;end++){
+    const uncertain=Boolean(path[start+1].unconfirmedEdge);
+    if(end<path.length&&Boolean(path[end].unconfirmedEdge)===uncertain)continue;
+    const vertices=points.slice(start,end).map(p=>`${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ');
+    if(!uncertain)parts.push(`<polyline class="rail-selected-outline" points="${vertices}"></polyline>`);
+    parts.push(`<polyline class="rail-selected-path${uncertain?' rail-unconfirmed-path':''}" points="${vertices}" style="--train-color:${color}"></polyline>`);
+    start=end-1;
+   }
   }
   if(state.closure){
    const [a,b]=state.closure.endpoints.map(coord=>screen(coord,center,width,height));

@@ -27,13 +27,12 @@ with tempfile.TemporaryDirectory(prefix='rail-follow-') as directory:
             page = context.new_page()
             errors = []
             page.on('pageerror', lambda error: errors.append(str(error)))
-            page.clock.install(time=datetime.datetime.fromisoformat('2026-11-01T15:17:00+09:00'))
+            page.clock.install(time=datetime.datetime.fromisoformat('2026-11-01T19:28:00+09:00'))
             page.goto('http://127.0.0.1:4197/Railrink/#rail-map', wait_until='domcontentloaded')
             page.locator('.rail-train-marker').first.wait_for(timeout=60000)
-            page.evaluate("""() => {
-                const m = [...document.querySelectorAll('.rail-train-marker')].find(el=>el.getBBox().width>0);
-                m.dispatchEvent(new MouseEvent('click',{bubbles:true}));
-            }""")
+            page.get_by_role('button', name='열차 검색').click()
+            page.locator('#rail-map-search input').fill('1495')
+            page.locator('#rail-map-search [type=submit]').click()
             back = page.get_by_role('button', name='뒤로가기')
             hit = back.bounding_box()
             glyph = back.locator('svg').bounding_box()
@@ -42,12 +41,6 @@ with tempfile.TemporaryDirectory(prefix='rail-follow-') as directory:
             card = page.locator('.trainCard')
             follow = card.locator('.trainFollow')
             card.locator('.trainProgress strong').wait_for(timeout=15000)
-            if follow.is_disabled():
-                page.locator('[data-map-mode=all]').click()
-                page.evaluate("""() => {
-                    const marks = document.querySelectorAll('.rail-train-marker');
-                    marks[Math.floor(marks.length/2)].dispatchEvent(new MouseEvent('click',{bubbles:true}));
-                }""")
             page.wait_for_selector('.trainFollow:enabled', timeout=15000)
             assert card.locator('.trainPin small').inner_text().rstrip('호') in card.locator('.trainDetails').get_attribute('aria-label')
             assert '방면' in card.locator('.trainDetails').inner_text()
@@ -103,6 +96,7 @@ with tempfile.TemporaryDirectory(prefix='rail-follow-') as directory:
             page.wait_for_function("document.querySelector('#rail-map-canvas').dataset.zoom==='19.000'")
             page.wait_for_function(centering)
             assert page.locator('.rail-source-track').count() == 1
+            assert '문의까지' in card.locator('.trainProgress').inner_text()
             assert page.locator('.rail-train-marker.selected').evaluate(
                 "marker => getComputedStyle(marker).outlineStyle === 'none'")
             page.screenshot(path=out / 'follow-max-zoom-412.png')
