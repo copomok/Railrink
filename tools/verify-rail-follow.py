@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory(prefix='rail-follow-') as directory:
             page.on('pageerror', lambda error: errors.append(str(error)))
             page.clock.install(time=datetime.datetime.fromisoformat('2026-11-01T19:28:00+09:00'))
             page.goto('http://127.0.0.1:4197/Railrink/#rail-map', wait_until='domcontentloaded')
-            page.locator('.rail-train-marker').first.wait_for(timeout=60000)
+            page.get_by_role('button', name='열차 검색').wait_for(timeout=60000)
             page.get_by_role('button', name='열차 검색').click()
             page.locator('#rail-map-search input').fill('1495')
             page.locator('#rail-map-search [type=submit]').click()

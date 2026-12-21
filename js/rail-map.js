@@ -2,7 +2,7 @@ import {addDays,kstDate} from './model.js';
 import {operationPosition,operationSnapshot} from './operations.js';
 import {railServiceDate} from './railway-time.js';
 
-const networkCache=new WeakMap(),routingGraphCache=new WeakMap(),sourceEdgeCache=new WeakMap();
+const networkCache=new WeakMap(),routingGraphCache=new WeakMap(),stationRouteCache=new WeakMap(),sourceEdgeCache=new WeakMap();
 const validCoord=value=>value&&Number.isFinite(+value.lat)&&Number.isFinite(+value.lon)&&Math.abs(+value.lat)<=85&&Math.abs(+value.lon)<=180;
 const cleanName=value=>String(value||'').replace(/역$/,'').trim();
 const edgeKey=(a,b)=>a<b?`${a}\u0000${b}`:`${b}\u0000${a}`;
@@ -87,6 +87,14 @@ export function trainGeoPath(model,train){
 
 function stationRoute(model,from,to,line='',grade=''){
  const network=buildRailNetwork(model),start=stationFor(network,from.stationName||from.name,from.coord),end=stationFor(network,to.stationName||to.name,to.coord);if(!start||!end||start===end)return null;
+ let cache=stationRouteCache.get(model);
+ if(!cache){cache=new Map();stationRouteCache.set(model,cache);}
+ const key=JSON.stringify([start.name,end.name,line,grade]);
+ if(!cache.has(key))cache.set(key,resolveStationRoute(model,start,end,line,grade));
+ return cache.get(key);
+}
+
+function resolveStationRoute(model,start,end,line,grade){
  const wanted=new Set(String(line).split('·').map(value=>value.trim()).filter(Boolean));
  const partial=model.data.mainlineMap?.partialRouteVariants?.find(item=>wanted.has(item.line)&&edgeKey(item.from,item.to)===edgeKey(start.name,end.name));
  if(partial){
