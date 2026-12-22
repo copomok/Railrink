@@ -227,5 +227,5 @@ body[data-screen="rail-map"] main{height:100%;overflow:hidden}
 .trainClose svg {display:block;stroke-linecap:round}
 
 .rail-selected-path.rail-unconfirmed-path {stroke-dasharray:5 6;opacity:.6;filter:none}
-.rail-junction-estimate{fill:none;stroke:var(--train-color,#4f7fb7);stroke-width:var(--rail-track-width,2.4px);stroke-dasharray:4 2;stroke-linecap:round;opacity:.8;vector-effect:non-scaling-stroke}
+.rail-junction-estimate{fill:none;stroke:var(--train-color,#4f7fb7);stroke-width:var(--rail-track-width,2.4px);stroke-dasharray:5 4;stroke-linecap:butt;opacity:.8;vector-effect:non-scaling-stroke}
 .rail-junction-estimate[style]{stroke-width:var(--rail-selected-width,6px)}
