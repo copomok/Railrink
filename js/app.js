@@ -449,7 +449,7 @@ function railMapPage(){
  }
  function setLayers(){
   const route=mapSettings.selectedTrain&&selection?.route;
-  controller.update({hasSelection:Boolean(selection),paths:route?.paths||[],selectedStops:route?.waypoints.filter(point=>point.stop)||[],selectedColor:selection?.color});
+  controller.update({hasSelection:Boolean(selection),paths:route?.paths||[],junctions:route?.junctions||[],selectedStops:route?.waypoints.filter(point=>point.stop)||[],selectedColor:selection?.color});
  }
  function clearSelection(){
   if(tracking==='locked')return;

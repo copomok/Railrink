@@ -1,6 +1,7 @@
 import {addDays,kstDate} from './model.js';
 import {operationPosition,operationSnapshot} from './operations.js';
 import {railServiceDate} from './railway-time.js';
+import {curveControls,estimatedBaseJunctions,junctionSourceVersion} from './rail-junctions.js';
 
 const networkCache=new WeakMap(),routingGraphCache=new WeakMap(),stationRouteCache=new WeakMap(),sourceEdgeCache=new WeakMap();
 const validCoord=value=>value&&Number.isFinite(+value.lat)&&Number.isFinite(+value.lon)&&Math.abs(+value.lat)<=85&&Math.abs(+value.lon)<=180;
@@ -179,7 +180,7 @@ export function trainTrackRoute(model,train){
  const shortcuts=[...(model.data.mainlineMap?.passThroughVariants||[]),...(model.data.mainlineMap?.bypassSegments||[])].filter(item=>!item.grades||item.grades.includes(train?.grade)),mapped=[...rawMapped];
  for(const item of shortcuts){const allowed=new Set((Array.isArray(item.via)?item.via:[item.via]).filter(Boolean).map(cleanName));for(let index=0;index<mapped.length-2;index++){const from=mapped[index].station.name,forward=cleanName(item.from)===from,target=forward?cleanName(item.to):cleanName(item.from);if(!forward&&cleanName(item.to)!==from)continue;let end=index+1;while(end<mapped.length&&mapped[end].station.name!==target&&allowed.has(mapped[end].station.name)&&!mapped[end].stop)end++;if(end>index+1&&mapped[end]?.station.name===target)mapped.splice(index+1,end-index-1);}}
  if(mapped.length<2)return {paths:[],missingSegments:Math.max(0,waypoints.length-1),fallbackSegments:0,matched:false,verified:false,waypoints};
- const paths=[],incompleteStations=new Set();
+ const paths=[],junctions=[],incompleteStations=new Set();
  let current=[],keepEndpoint=false,missingSegments=0,fallbackSegments=0,confirmedSegments=0;
  const finish=()=>{
   if(current.length>1)paths.push(current);
@@ -196,16 +197,24 @@ export function trainTrackRoute(model,train){
   if(route.confirmed)confirmedSegments++;
   const parts=route.parts||[route.geometry];
   for(const [partIndex,part] of parts.entries()){
-   if(partIndex>0){missingSegments++;finish();}
+   if(partIndex>0)missingSegments++;
    const points=part.map(coord=>({coord,stop:false,name:''}));
    if(partIndex===0)Object.assign(points[0],{stop:from.stop,name:from.name,fixedAnchor:route.preserveEndpoints});
    if(partIndex===parts.length-1)Object.assign(points.at(-1),{stop:to.stop,name:to.name,fixedAnchor:route.preserveEndpoints});
    const last=current.at(-1),first=points[0];
    const sameCoord=last?.coord.lon===first.coord.lon&&last?.coord.lat===first.coord.lat;
-   if(last&&!sameCoord){
-    if(last.name===first.name&&!keepEndpoint&&!route.preserveEndpoints)first.coord=last.coord;
+   if(last&&(partIndex>0||!sameCoord)){
+    if(partIndex===0&&last.name===first.name&&!keepEndpoint&&!route.preserveEndpoints)first.coord=last.coord;
     else {
-     if(keepEndpoint||route.preserveEndpoints)missingSegments++;
+     if(partIndex===0&&(keepEndpoint||route.preserveEndpoints))missingSegments++;
+     if(!sameCoord&&current.length>1&&points.length>1&&(partIndex>0||last.name&&last.name===first.name)&&distanceKm(last.coord,first.coord)<=.4){
+      const anchors=[current.at(-2).coord,last.coord,first.coord,points[1].coord];
+      // An overlap is already drawn by one approach. No second stroke is needed.
+      if(coordKey(anchors[0])!==coordKey(anchors[2])&&coordKey(anchors[1])!==coordKey(anchors[3])){
+       const verified=supportedSourceEdge(sourceEdges(network),last.coord,first.coord);
+       junctions.push({name:last.name||`${from.name}–${to.name} 접속부`,anchors,verified});
+      }
+     }
      finish();
     }
    }
@@ -223,7 +232,7 @@ export function trainTrackRoute(model,train){
    if(!supportedSourceEdge(source,path[i-1].coord,point.coord))point.unconfirmedEdge=true;
   }
  }
- return {paths:smoothedPaths,missingSegments,fallbackSegments,confirmedSegments,incompleteStations:[...incompleteStations],matched:paths.length>0&&missingSegments===0&&!incompleteStations.size,verified:paths.length>0&&missingSegments===0&&fallbackSegments===0&&!incompleteStations.size,waypoints};
+ return {paths:smoothedPaths,junctions,missingSegments,fallbackSegments,confirmedSegments,incompleteStations:[...incompleteStations],matched:paths.length>0&&missingSegments===0&&!incompleteStations.size,verified:paths.length>0&&missingSegments===0&&fallbackSegments===0&&!incompleteStations.size,waypoints};
 }
 
 export function stationServices(model,name){
@@ -401,6 +410,23 @@ export function mountRailMap(host,options){
    if(commands.length)parts.push(`<path class="rail-source-track" d="${commands.join('')}"><title>NIMBY Rails 원본 일반철도 노선도</title></path>`);
   }
   else if(state.settings.tracks)for(const edge of state.network.edges){const a=screen(edge.a.coord,center,width,height),b=screen(edge.b.coord,center,width,height);if(!visible(a)&&!visible(b)&&((a.x<0&&b.x<0)||(a.x>width&&b.x>width)||(a.y<0&&b.y<0)||(a.y>height&&b.y>height)))continue;const primary=[...edge.lines][0];parts.push(`<line class="rail-network-edge" x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}" style="--line-color:${lineColor(primary)}"><title>${escapeHtml([...edge.lines].join(' · '))}</title></line>`);}
+  const junctionPath=(junction,selected=false)=>{
+   const [previous,start,end,next]=junction.anchors.map(coord=>screen(coord,center,width,height));
+   if(!visible(start)&&!visible(end)&&!selected)return;
+   if(Math.hypot(end.x-start.x,end.y-start.y)<2)return;
+   const pair=point=>`${point.x.toFixed(2)} ${point.y.toFixed(2)}`;
+   const controls=curveControls(previous,start,end,next);
+   if(!controls)return;
+   const stroke=junction.verified?'rail-selected-path':'rail-junction-estimate';
+   const d=`M${pair(start)} ${junction.verified?`L${pair(end)}`:`C${controls.map(pair).join(' ')} ${pair(end)}`}`;
+   parts.push(`<path class="${stroke}" d="${d}"${selected?` style="--train-color:${escapeHtml(state.selectedColor||'#176cf4')}"`:''}><title>${escapeHtml(junction.name)} · ${junction.verified?'원본 선로':'추정 연결'}</title></path>`);
+  };
+  const selectedJunctions=state.junctions||[];
+  const keyFor=junction=>edgeKey(coordKey(junction.anchors[1]),coordKey(junction.anchors[2]));
+  const drawnKeys=new Set(selectedJunctions.map(keyFor));
+  if(state.settings.tracks&&state.network.source?.sourceVersion===junctionSourceVersion){
+   for(const junction of estimatedBaseJunctions)if(!drawnKeys.has(keyFor(junction)))junctionPath(junction);
+  }
   const color=escapeHtml(state.selectedColor||'#176cf4');
   for(const path of state.paths){
    if(path.length<2)continue;
@@ -415,6 +441,7 @@ export function mountRailMap(host,options){
     start=end-1;
    }
   }
+  for(const junction of selectedJunctions)junctionPath(junction,true);
   if(state.closure){
    const [a,b]=state.closure.endpoints.map(coord=>screen(coord,center,width,height));
    parts.push(`<line class="rail-incident-closure" x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}" aria-label="${escapeHtml(state.closure.label)}"><title>${escapeHtml(state.closure.label)}</title></line>`);
@@ -575,6 +602,6 @@ export function mountRailMap(host,options){
   schedule();
  },
  update(next){
-  for(const key of ['paths','selectedStops','selectedColor','nextStop','closure','settings'])if(key in next&&next[key]!==state[key])staticDirty=true;
+  for(const key of ['paths','junctions','selectedStops','selectedColor','nextStop','closure','settings'])if(key in next&&next[key]!==state[key])staticDirty=true;
   state={...state,...next,settings:{...state.settings,...next.settings}};schedule();},focus(coord,zoom=Math.max(state.zoom,9)){if(validCoord(coord)){state.center={lat:+coord.lat,lon:+coord.lon};state.zoom=clampMapZoom(zoom);schedule();}},fit(coords,padding={top:70,right:40,bottom:175,left:40}){const valid=coords.filter(validCoord);if(!valid.length)return;const base=valid.map(coord=>mercatorPoint(coord,0)),minX=Math.min(...base.map(point=>point.x)),maxX=Math.max(...base.map(point=>point.x)),minY=Math.min(...base.map(point=>point.y)),maxY=Math.max(...base.map(point=>point.y)),width=Math.max(120,host.clientWidth-padding.left-padding.right),height=Math.max(120,host.clientHeight-padding.top-padding.bottom),zoom=Math.max(5,Math.min(11,Math.floor(Math.log2(Math.min(width/Math.max(.000001,maxX-minX),height/Math.max(.000001,maxY-minY))))));state.zoom=zoom;state.center=mercatorCoordinate({x:(minX+maxX)/2*2**zoom+(padding.right-padding.left)/2,y:(minY+maxY)/2*2**zoom+(padding.bottom-padding.top)/2},zoom);schedule();},destroy(){destroyed=true;cancelAnimationFrame(frame);observer.disconnect();host.innerHTML='';host.classList.remove('rail-map-engine');}};
 }

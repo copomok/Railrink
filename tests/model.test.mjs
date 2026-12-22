@@ -323,3 +323,18 @@ test('1495 and 1496 follow the underlying Gyeongbu track at Munui in both direct
   }
  }
 });
+
+test('known junction gaps get display connectors without joining motion paths',()=>{
+ const train=model.trains.find(item=>String(item.no)==='481');
+ const route=trainTrackRoute(model,train);
+ const east=route.junctions.find(gap=>gap.name==='세종–서대전 접속부');
+ assert.ok(east);
+ assert.equal(east.verified,false);
+ const station=route.junctions.find(gap=>gap.name==='서대전');
+ assert.ok(station);
+ assert.equal(station.verified,true);
+ assert.deepEqual(station.anchors.slice(1,3).map(({lon,lat})=>[lon,lat]),
+  Array.from(context.RailData.latestMap.tracks[4243],point=>Array.from(point)).reverse());
+ assert.ok(route.paths.some(path=>path.at(-1).coord.lon===east.anchors[1].lon));
+ assert.ok(route.paths.some(path=>path[0].coord.lon===east.anchors[2].lon));
+});
