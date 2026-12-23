@@ -1,7 +1,7 @@
 import {addDays,kstDate} from './model.js';
 import {operationPosition,operationSnapshot} from './operations.js';
 import {railServiceDate} from './railway-time.js';
-import {curveControls,estimatedBaseJunctions,junctionSourceVersion} from './rail-junctions.js';
+import {estimatedBaseJunctions,junctionCommand,junctionSourceVersion,selectedRoutePath} from './rail-junctions.js';
 
 const networkCache=new WeakMap(),routingGraphCache=new WeakMap(),stationRouteCache=new WeakMap(),sourceEdgeCache=new WeakMap();
 const validCoord=value=>value&&Number.isFinite(+value.lat)&&Number.isFinite(+value.lon)&&Math.abs(+value.lat)<=85&&Math.abs(+value.lon)<=180;
@@ -429,38 +429,24 @@ export function mountRailMap(host,options){
    if(commands.length)parts.push(`<path class="rail-source-track" d="${commands.join('')}"><title>NIMBY Rails 원본 일반철도 노선도</title></path>`);
   }
   else if(state.settings.tracks)for(const edge of state.network.edges){const a=screen(edge.a.coord,center,width,height),b=screen(edge.b.coord,center,width,height);if(!visible(a)&&!visible(b)&&((a.x<0&&b.x<0)||(a.x>width&&b.x>width)||(a.y<0&&b.y<0)||(a.y>height&&b.y>height)))continue;const primary=[...edge.lines][0];parts.push(`<line class="rail-network-edge" x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}" style="--line-color:${lineColor(primary)}"><title>${escapeHtml([...edge.lines].join(' · '))}</title></line>`);}
-  const junctionPath=(junction,selected=false)=>{
-   const [previous,start,end,next]=junction.anchors.map(coord=>screen(coord,center,width,height));
-   if(!visible(start)&&!visible(end)&&!selected)return;
-   if(Math.hypot(end.x-start.x,end.y-start.y)<2)return;
-   const pair=point=>`${point.x.toFixed(2)} ${point.y.toFixed(2)}`;
-   const controls=curveControls(previous,start,end,next);
-   if(!controls)return;
-   const stroke=junction.verified?'rail-selected-path':'rail-junction-estimate';
-   const d=`M${pair(start)} ${junction.verified?`L${pair(end)}`:`C${controls.map(pair).join(' ')} ${pair(end)}`}`;
-   parts.push(`<path class="${stroke}" d="${d}"${selected?` style="--train-color:${escapeHtml(state.selectedColor||'#176cf4')}"`:''}><title>${escapeHtml(junction.name)} · ${junction.verified?'원본 선로':'추정 연결'}</title></path>`);
-  };
+  const project=coord=>screen(coord,center,width,height);
   const selectedJunctions=state.junctions||[];
   const keyFor=junction=>edgeKey(coordKey(junction.anchors[1]),coordKey(junction.anchors[2]));
   const drawnKeys=new Set(selectedJunctions.map(keyFor));
   if(state.settings.tracks&&state.network.source?.sourceVersion===junctionSourceVersion){
-   for(const junction of estimatedBaseJunctions)if(!drawnKeys.has(keyFor(junction)))junctionPath(junction);
-  }
-  const color=escapeHtml(state.selectedColor||'#176cf4');
-  for(const path of state.paths){
-   if(path.length<2)continue;
-   const points=path.map(point=>screen(point.coord,center,width,height));
-   let start=0;
-   for(let end=2;end<=path.length;end++){
-    const uncertain=Boolean(path[start+1].unconfirmedEdge);
-    if(end<path.length&&Boolean(path[end].unconfirmedEdge)===uncertain)continue;
-    const vertices=points.slice(start,end).map(p=>`${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ');
-    parts.push(`<polyline class="rail-selected-outline" points="${vertices}"></polyline>`);
-    parts.push(`<polyline class="rail-selected-path${uncertain?' rail-unconfirmed-path':''}" points="${vertices}" style="--train-color:${color}"></polyline>`);
-    start=end-1;
+   for(const junction of estimatedBaseJunctions){
+    if(drawnKeys.has(keyFor(junction)))continue;
+    const start=project(junction.anchors[1]),end=project(junction.anchors[2]);
+    if((!visible(start)&&!visible(end))||Math.hypot(end.x-start.x,end.y-start.y)<2)continue;
+    const d=`M${start.x.toFixed(2)} ${start.y.toFixed(2)} ${junctionCommand(junction,project)}`;
+    parts.push(`<path class="rail-junction-estimate" d="${d}"><title>${escapeHtml(junction.name)} · 추정 연결</title></path>`);
    }
   }
-  for(const junction of selectedJunctions)junctionPath(junction,true);
+  const routePath=selectedRoutePath(state.paths,selectedJunctions,project);
+  if(routePath){
+   const color=escapeHtml(state.selectedColor||'#176cf4');
+   parts.push(`<path class="rail-selected-outline" d="${routePath}"></path><path class="rail-selected-path" d="${routePath}" style="--train-color:${color}"></path>`);
+  }
   if(state.closure){
    const [a,b]=state.closure.endpoints.map(coord=>screen(coord,center,width,height));
    parts.push(`<line class="rail-incident-closure" x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}" aria-label="${escapeHtml(state.closure.label)}"><title>${escapeHtml(state.closure.label)}</title></line>`);

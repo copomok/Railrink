@@ -22,3 +22,34 @@ export function curveControls(previous,start,end,next){
  return [{x:start.x+from.x*handle,y:start.y+from.y*handle},
   {x:end.x-to.x*handle,y:end.y-to.y*handle}];
 }
+
+const svgPoint=({x,y})=>`${x.toFixed(2)} ${y.toFixed(2)}`;
+const coordId=({lon,lat})=>`${lon},${lat}`;
+
+export function junctionCommand({anchors,verified},project){
+ const [previous,start,end,next]=anchors.map(project);
+ const controls=curveControls(previous,start,end,next);
+ const finish=svgPoint(end);
+ return verified||!controls?`L${finish}`:`C${controls.map(svgPoint).join(' ')} ${finish}`;
+}
+
+// Paint the entire selected route with one outline and one foreground. A
+// confidence transition is not a stroke endpoint. Actual gaps keep a move
+// command unless an explicit display connector exists for those endpoints.
+export function selectedRoutePath(paths,junctions,project){
+ const connections=new Map(junctions.map(junction=>[
+  `${coordId(junction.anchors[1])}|${coordId(junction.anchors[2])}`,junction
+ ]));
+ const commands=[];
+ let previous;
+ for(const path of paths){
+  if(path.length<2)continue;
+  const start=path[0].coord;
+  const join=previous&&connections.get(`${coordId(previous)}|${coordId(start)}`);
+  if(join)commands.push(junctionCommand(join,project));
+  else if(!previous||coordId(previous)!==coordId(start))commands.push(`M${svgPoint(project(start))}`);
+  for(const point of path.slice(1))commands.push(`L${svgPoint(project(point.coord))}`);
+  previous=path.at(-1).coord;
+ }
+ return commands.join(' ');
+}

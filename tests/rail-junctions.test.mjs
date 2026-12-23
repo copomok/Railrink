@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {curveControls} from '../js/rail-junctions.js';
+import {curveControls,selectedRoutePath} from '../js/rail-junctions.js';
 
 test('estimated junctions retain approach tangents without backtracking',()=>{
  const start={x:0,y:0},end={x:30,y:0};
@@ -8,4 +8,21 @@ test('estimated junctions retain approach tangents without backtracking',()=>{
  assert.ok(a.x>0&&a.y>0&&b.x<30&&b.y>0&&a.x<b.x);
  assert.deepEqual(curveControls({x:1,y:0},start,end,{x:29,y:0}),[{x:10,y:0},{x:20,y:0}]);
  assert.equal(curveControls(start,start,start,end),null);
+});
+
+test('selected route strokes stay continuous at confidence changes and declared display joins',()=>{
+ const coord=(lon,lat=0)=>({lon,lat});
+ const project=({lon,lat})=>({x:lon,y:lat});
+ const paths=[
+  [{coord:coord(0)},{coord:coord(1),unconfirmedEdge:true},{coord:coord(2)}],
+  [{coord:coord(3,1)},{coord:coord(4,1)}]
+ ];
+ const without=selectedRoutePath(paths,[],project);
+ assert.equal(without,'M0.00 0.00 L1.00 0.00 L2.00 0.00 M3.00 1.00 L4.00 1.00');
+ const junction={anchors:[coord(1),coord(2),coord(3,1),coord(4,1)],verified:false};
+ const withCurve=selectedRoutePath(paths,[junction],project);
+ assert.equal(withCurve.match(/M/g).length,1);
+ assert.match(withCurve,/C.*3\.00 1\.00 L4\.00 1\.00$/);
+ assert.match(selectedRoutePath(paths,[{...junction,verified:true}],project),/L2\.00 0\.00 L3\.00 1\.00/);
+ assert.equal(paths[0][1].unconfirmedEdge,true);
 });

@@ -45,7 +45,7 @@ with tempfile.TemporaryDirectory(prefix='rail-map-') as directory:
    page.locator('[data-map-search-toggle]').click();page.locator('#rail-map-search input').fill('2038');page.locator('#rail-map-search button[type="submit"]').click()
    page.wait_for_selector('#rail-map-canvas .rail-selected-path',timeout=60000);page.wait_for_selector('.trainDetails')
    assert '2038' in page.locator('.trainDetails').get_attribute('aria-label');assert page.url.endswith('#rail-map')
-   point_count=page.locator('#rail-map-canvas .rail-selected-path').first.get_attribute('points').count(' ')+1;assert point_count>10
+   point_count=page.locator('#rail-map-canvas .rail-selected-path').first.get_attribute('d').count('L')+1;assert point_count>10
    assert '시간표 기준 예상 위치' in page.locator('#rail-train-sheet').text_content();assert '확인 불가' in page.locator('#rail-train-sheet').text_content()
    page.locator('[data-sheet-close]').click();assert page.locator('.trainCard').count()==0
    page.locator('#rail-map-canvas').evaluate("element=>element.dataset.instance='kept'")
@@ -105,7 +105,7 @@ with tempfile.TemporaryDirectory(prefix='rail-map-') as directory:
     page.wait_for_function("number=>document.querySelector('.trainDetails')?.getAttribute('aria-label').includes(number)",arg=number)
     map_search(station)
     page.locator(f'[data-map-station="{station}"]').wait_for()
-    assert page.locator('.rail-selected-path').count() >= 2
+    assert page.locator('.rail-selected-path').get_attribute('d') == page.locator('.rail-selected-outline').get_attribute('d')
     page.screenshot(path=str(out/artifact))
    while page.locator('#rail-train-sheet').get_attribute('data-level')!='compact':page.locator('[data-sheet-level]').click()
    page.screenshot(path=str(out/'01-fullscreen-train-map.png'),full_page=False)
