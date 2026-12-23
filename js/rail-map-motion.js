@@ -38,8 +38,17 @@ export function prepareTrainMotion(route,snapshot){
  });
  const legs=stops.slice(1).map((next,index)=>{
   const from=anchors[index]?.outgoing,to=anchors[index+1]?.incoming;
-  if(!from||!to||from.path!==to.path||[stops[index],next].some(stop=>route.incompleteStations?.includes(stationName(stop.s))))return null;
-  const vertices=route.paths[from.path].slice(from.point,to.point+1);
+  if(!from||!to||[stops[index],next].some(stop=>route.incompleteStations?.includes(stationName(stop.s))))return null;
+  const vertices=[];
+  for(let path=from.path;path<=to.path;path++){
+   const section=route.paths[path].slice(path===from.path?from.point:0,path===to.path?to.point+1:undefined);
+   if(path!==from.path){
+    const before=vertices.at(-1)?.coord,after=section[0]?.coord;
+    if(!route.junctions?.some(gap=>gap.allowPositionOnEitherSide&&gap.anchors[1].lon===before?.lon&&gap.anchors[1].lat===before?.lat&&gap.anchors[2].lon===after?.lon&&gap.anchors[2].lat===after?.lat))return null;
+    section[0]={...section[0],unconfirmedEdge:true};
+   }
+   vertices.push(...section);
+  }
   const points=vertices.map(point=>point.coord),unconfirmed=vertices.map(point=>Boolean(point.unconfirmedEdge));
   const projected=points.map(point=>mercatorPoint(point,0));
   const lengths=[0];

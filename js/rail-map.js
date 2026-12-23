@@ -100,7 +100,7 @@ function resolveStationRoute(model,start,end,line,grade){
  const partial=model.data.mainlineMap?.partialRouteVariants?.find(item=>wanted.has(item.line)&&edgeKey(item.from,item.to)===edgeKey(start.name,end.name));
  if(partial){
   const parts=partial.from===start.name?partial.geometryParts:[...partial.geometryParts].reverse().map(part=>[...part].reverse());
-  return {parts:parts.map(part=>part.map(([lon,lat])=>({lon,lat}))),preserveEndpoints:true};
+  return {parts:parts.map(part=>part.map(([lon,lat])=>({lon,lat}))),preserveEndpoints:true,allowPositionOnEitherSide:partial.allowPositionOnEitherSide===true};
  }
  const variants=[...(model.data.mainlineMap?.routeVariants||[]).filter(item=>item.grade===grade||(!item.grade&&wanted.has(item.line))),...(model.data.mainlineMap?.passThroughVariants||[]).filter(item=>item.grades?.includes(grade))].filter(item=>((cleanName(item.from)===start.name&&cleanName(item.to)===end.name)||(cleanName(item.from)===end.name&&cleanName(item.to)===start.name)));
  if(variants.length){const unique=[...new Map(variants.map(item=>[JSON.stringify(item.geometry),item])).values()];if(unique.length!==1)return null;const item=unique[0],forward=cleanName(item.from)===start.name,geometry=(forward?item.geometry:[...item.geometry].reverse()).map(([lon,lat])=>({lat:+lat,lon:+lon}));return {geometry,line:item.line||item.grade||item.grades?.join('·')||line,confirmed:true,preserveEndpoints:item.preserveEndpoints,signature:`variant:${item.sourceVersion}:${item.id||item.lineEntityIds?.join(',')||''}`};}
@@ -174,6 +174,22 @@ function supportedSourceEdge(source,a,b){
  return check(p,q,atA)||check(q,p,atB)||false;
 }
 
+// When a representative path goes out and back through the same throat,
+// remove the detour only if the bypass is itself a supported source edge.
+function removeUnsupportedTurns(path,source){
+ for(let i=1;i<path.length-1;i++){
+  const a=path[i-1],b=path[i],c=path[i+1];
+  if(b.name||!supportedSourceEdge(source,a.coord,c.coord))continue;
+  const incoming=distanceKm(a.coord,b.coord),outgoing=distanceKm(b.coord,c.coord);
+  const direct=distanceKm(a.coord,c.coord);
+  if(direct===0||incoming+outgoing<direct+0.03||Math.max(incoming,outgoing)>2)continue;
+  const angle=(direct**2-incoming**2-outgoing**2)/(2*incoming*outgoing);
+  if(angle>-.8||supportedSourceEdge(source,a.coord,b.coord)&&supportedSourceEdge(source,b.coord,c.coord))continue;
+  path.splice(i,1);
+  i--;
+ }
+}
+
 export function trainTrackRoute(model,train){
  const waypoints=trainGeoPath(model,train),network=buildRailNetwork(model),rawMapped=[];
  for(const waypoint of waypoints){const station=stationFor(network,waypoint.stationName||waypoint.name,waypoint.coord);if(station&&rawMapped.at(-1)?.station!==station)rawMapped.push({...waypoint,station,stationName:station.name,coord:station.coord});}
@@ -212,7 +228,7 @@ export function trainTrackRoute(model,train){
       // An overlap is already drawn by one approach. No second stroke is needed.
       if(coordKey(anchors[0])!==coordKey(anchors[2])&&coordKey(anchors[1])!==coordKey(anchors[3])){
        const verified=supportedSourceEdge(sourceEdges(network),last.coord,first.coord);
-       junctions.push({name:last.name||`${from.name}–${to.name} 접속부`,anchors,verified});
+       junctions.push({allowPositionOnEitherSide:partIndex>0&&route.allowPositionOnEitherSide,name:last.name||`${from.name}–${to.name} 접속부`,anchors,verified});
       }
      }
      finish();
@@ -227,9 +243,12 @@ export function trainTrackRoute(model,train){
  const smoothedPaths=paths.map(smoothStationApproaches);
  if(network.source.exactTrackGeometry){
   const source=sourceEdges(network);
-  for(const path of smoothedPaths)for(let i=1;i<path.length;i++){
+  for(const path of smoothedPaths){
+   removeUnsupportedTurns(path,source);
+   for(let i=1;i<path.length;i++){
    const point=path[i];
    if(!supportedSourceEdge(source,path[i-1].coord,point.coord))point.unconfirmedEdge=true;
+   }
   }
  }
  return {paths:smoothedPaths,junctions,missingSegments,fallbackSegments,confirmedSegments,incompleteStations:[...incompleteStations],matched:paths.length>0&&missingSegments===0&&!incompleteStations.size,verified:paths.length>0&&missingSegments===0&&fallbackSegments===0&&!incompleteStations.size,waypoints};
@@ -436,7 +455,7 @@ export function mountRailMap(host,options){
     const uncertain=Boolean(path[start+1].unconfirmedEdge);
     if(end<path.length&&Boolean(path[end].unconfirmedEdge)===uncertain)continue;
     const vertices=points.slice(start,end).map(p=>`${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ');
-    if(!uncertain)parts.push(`<polyline class="rail-selected-outline" points="${vertices}"></polyline>`);
+    parts.push(`<polyline class="rail-selected-outline" points="${vertices}"></polyline>`);
     parts.push(`<polyline class="rail-selected-path${uncertain?' rail-unconfirmed-path':''}" points="${vertices}" style="--train-color:${color}"></polyline>`);
     start=end-1;
    }

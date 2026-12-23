@@ -194,7 +194,7 @@ test('both apps consume the original files and one shared railway domain',()=>{
     const before=route.paths[i-1].at(-1),after=piece[0];
     return before.name===station&&after.name===station&&[before,after].some(point=>point.coord.lon===lon&&point.coord.lat===lat);
    }));
-   const adjusted=uses('경부고속선','세종','서대전')||uses('전라선','북순천','순천')||verifiedBoundary;
+   const adjusted=uses('경부고속선','세종','서대전')||uses('전라선','북순천','순천')||uses('경전선','보성','조성')||verifiedBoundary;
    if(adjusted){
     assert.ok(route.paths.length>1&&route.missingSegments>0,train.no);
    }else {
@@ -337,4 +337,26 @@ test('known junction gaps get display connectors without joining motion paths',(
   Array.from(context.RailData.latestMap.tracks[4243],point=>Array.from(point)).reverse());
  assert.ok(route.paths.some(path=>path.at(-1).coord.lon===east.anchors[1].lon));
  assert.ok(route.paths.some(path=>path[0].coord.lon===east.anchors[2].lon));
+});
+
+test('2533 and 2534 follow the monotone Boseong–Joseong mainline and position on both sides',()=>{
+ for(const number of ['2533','2534']){
+  const train=model.trains.find(train=>String(train.no)===number);
+  const route=trainTrackRoute(model,train);
+  const fork=route.junctions.find(gap=>gap.allowPositionOnEitherSide);
+  assert.ok(fork,number);
+  assert.equal(fork.verified,false);
+  const stops=model.data.stops(train);
+  const query={from:stops[0].s,to:stops.at(-1).s,date:'2026-11-01'};
+  const motion=prepareTrainMotion(route,operationSnapshot(model,train,query,new Date('2026-11-01T08:00:00Z')));
+  const index=motion.stops.findIndex(stop=>stop.s===(number==='2533'?'보성':'조성'));
+  const leg=motion.legs[index];
+  assert.ok(leg,number);
+  const direction=number==='2533'?1:-1;
+  assert.ok(leg.points.every((point,i)=>!i||(point.lon-leg.points[i-1].lon)*direction>=0),number);
+  const from=motion.stops[index],to=motion.stops[index+1];
+  for(const rate of [.25,.85]){
+   assert.ok(trainMotionAt(motion,from.depTime+(to.arrTime-from.depTime)*rate).coord,number);
+  }
+ }
 });
