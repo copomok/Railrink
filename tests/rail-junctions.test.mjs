@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {curveControls,selectedRoutePath} from '../js/rail-junctions.js';
+import {clippedRailPath,curveControls,selectedRoutePath} from '../js/rail-junctions.js';
 
 test('estimated junctions retain approach tangents without backtracking',()=>{
  const start={x:0,y:0},end={x:30,y:0};
@@ -25,4 +25,16 @@ test('selected route strokes stay continuous at confidence changes and declared 
  assert.match(withCurve,/C.*3\.00 1\.00 L4\.00 1\.00$/);
  assert.match(selectedRoutePath(paths,[{...junction,verified:true}],project),/L2\.00 0\.00 L3\.00 1\.00/);
  assert.equal(paths[0][1].unconfirmedEdge,true);
+});
+
+test('viewport clips distant route geometry and preserves gaps across visible fragments',()=>{
+ const xy=(x,y)=>({x,y});
+ const bounds={left:-10,top:-10,right:10,bottom:10};
+ assert.equal(clippedRailPath([xy(-1e7,1),xy(1e7,1),xy(1e7,2),xy(-1e7,2)],bounds),
+  'M-10.00 1.00 L10.00 1.00 M10.00 2.00 L-10.00 2.00');
+ assert.equal(clippedRailPath([xy(-30,-20),xy(-20,30)],bounds),'');
+ const point=(lon,lat)=>({coord:{lon,lat}});
+ const rendered=selectedRoutePath([[point(-100,0),point(0,0),point(2,0),point(100,1)]],[],
+  ({lon,lat})=>xy(lon,lat),bounds);
+ assert.match(rendered,/^M-10\.00 0\.00 L0\.00 0\.00 L2\.00 0\.00 L10\.00 /);
 });

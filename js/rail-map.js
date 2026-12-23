@@ -1,7 +1,7 @@
 import {addDays,kstDate} from './model.js';
 import {operationPosition,operationSnapshot} from './operations.js';
 import {railServiceDate} from './railway-time.js';
-import {estimatedBaseJunctions,junctionCommand,junctionSourceVersion,selectedRoutePath} from './rail-junctions.js';
+import {clippedRailPath,estimatedBaseJunctions,junctionCommand,junctionSourceVersion,selectedRoutePath} from './rail-junctions.js';
 
 const networkCache=new WeakMap(),routingGraphCache=new WeakMap(),stationRouteCache=new WeakMap(),sourceEdgeCache=new WeakMap();
 const validCoord=value=>value&&Number.isFinite(+value.lat)&&Number.isFinite(+value.lon)&&Math.abs(+value.lat)<=85&&Math.abs(+value.lon)<=180;
@@ -358,8 +358,10 @@ export function mountRailMap(host,options){
  const staticLayer=svg.firstElementChild,trainLayer=svg.lastElementChild,markerNodes=new Map();
  const pad=180;
  let cachedView=null,staticDirty=true,paintedViewport;
- tiles.addEventListener('error',event=>{if(event.target instanceof HTMLImageElement)event.target.remove();},true);
+ const tileNodes=new Map();
+ tiles.addEventListener('error',event=>{if(event.target instanceof HTMLImageElement)event.target.hidden=true;},true);
  let frame=0,destroyed=false,gesture=null,moved=false,geometrySource=null,projectedGeometry=[],tileRange='';
+ let viewportWidth=0,viewportHeight=0,settleZoomTimer,nearCenter,nearZoom,nearPoint;
  const pointers=new Map();
  const schedule=()=>{if(!frame)frame=requestAnimationFrame(render);};
  const attr=(element,name,value)=>{if(element.getAttribute(name)!==value)element.setAttribute(name,value);};
@@ -385,6 +387,7 @@ export function mountRailMap(host,options){
   frame=0;
   if(destroyed)return;
   const width=host.clientWidth||540,height=host.clientHeight||620;
+  viewportWidth=width;viewportHeight=height;
   if(state.tracking&&state.target){
    const point=mercatorPoint(state.target,state.zoom),room=options.visibleHeight?.()??height;
    state.center=mercatorCoordinate({x:point.x,y:point.y+(height-Math.min(room,height))/2},state.zoom);
@@ -398,33 +401,52 @@ export function mountRailMap(host,options){
    const minX=Math.floor((center.x-width/2-pad)/tileSize),maxX=Math.floor((center.x+width/2+pad)/tileSize),minY=Math.floor((center.y-height/2-pad)/tileSize),maxY=Math.floor((center.y+height/2+pad)/tileSize);
    const range=[tileZoom,minX,minY,maxX,maxY].join('/');
    if(range!==tileRange){
-    const html=[];
+    const visibleTiles=new Set();
     for(let y=minY;y<=maxY;y++)for(let x=minX;x<=maxX;x++){
      if(y<0||y>=worldTiles)continue;
-     const tx=(x%worldTiles+worldTiles)%worldTiles;
-     html.push(`<img src="https://tile.openstreetmap.org/${tileZoom}/${tx}/${y}.png" alt="" style="left:${(x-minX)*256}px;top:${(y-minY)*256}px" referrerpolicy="no-referrer">`);
+     const key=`${tileZoom}/${x}/${y}`;
+     visibleTiles.add(key);
+     let tile=tileNodes.get(key);
+     if(!tile){
+      tile=document.createElement('img');
+      tile.alt='';
+      tile.referrerPolicy='no-referrer';
+      const tx=(x%worldTiles+worldTiles)%worldTiles;
+      tile.src=`https://tile.openstreetmap.org/${tileZoom}/${tx}/${y}.png`;
+      tileNodes.set(key,tile);
+      tiles.append(tile);
+     }
+     tile.style.left=`${(x-minX)*256}px`;
+     tile.style.top=`${(y-minY)*256}px`;
     }
-    tiles.innerHTML=html.join('');
+    for(const [key,tile] of tileNodes)if(!visibleTiles.has(key)){tile.remove();tileNodes.delete(key);}
     tileRange=range;
    }
    tiles.style.transform=`translate(${width/2+minX*tileSize-center.x}px,${height/2+minY*tileSize-center.y}px) scale(${tileScale})`;
-  }else if(tileRange){tiles.innerHTML='';tileRange='';}
+  }else if(tileRange){tiles.replaceChildren();tileNodes.clear();tileRange='';}
   tiles.hidden=!state.settings.background;
   host.querySelector('.rail-map-attribution').hidden=!state.settings.background;
   }
 
-  if(staticDirty||!cachedView||cachedView.zoom!==state.zoom||cachedView.width!==width||cachedView.height!==height||
-     Math.abs(viewCenter.x-cachedView.center.x)>pad/2||Math.abs(viewCenter.y-cachedView.center.y)>pad/2){
+  // During small pinch/wheel steps, transform the cached rail layer in the
+  // same world-pixel coordinate system as the tiles and train markers.
+  const ratio=cachedView?2**(state.zoom-cachedView.zoom):1;
+  const exceedsPadding=(next,previous,size)=>
+   (Math.abs(previous*ratio-next)+size/2)/ratio>size/2+pad/2;
+  if(staticDirty||!cachedView||Math.abs(state.zoom-cachedView.zoom)>=.3||
+     cachedView.width!==width||cachedView.height!==height||
+     exceedsPadding(viewCenter.x,cachedView.center.x,width)||exceedsPadding(viewCenter.y,cachedView.center.y,height)){
   cachedView={center:viewCenter,zoom:state.zoom,width,height};
   staticDirty=false;
   const visible=point=>point.x>-pad&&point.y>-pad&&point.x<width+pad&&point.y<height+pad,parts=[],labelCells=new Set(),labelCell=point=>`${Math.floor(point.x/88)},${Math.floor(point.y/34)}`;
+  const bounds={left:-pad,top:-pad,right:width+pad,bottom:height+pad};
   if(state.settings.tracks&&state.network.geometry?.length){
    const left=(center.x-width/2-pad)/worldScale,right=(center.x+width/2+pad)/worldScale;
    const top=(center.y-height/2-pad)/worldScale,bottom=(center.y+height/2+pad)/worldScale;
    const commands=[];
    for(const path of geometry()){
     if(path.right<left||path.left>right||path.bottom<top||path.top>bottom)continue;
-    commands.push(path.points.map((point,index)=>`${index?'L':'M'}${(point.x*worldScale-center.x+width/2).toFixed(1)} ${(point.y*worldScale-center.y+height/2).toFixed(1)}`).join(''));
+    commands.push(clippedRailPath(path.points.map(point=>({x:point.x*worldScale-center.x+width/2,y:point.y*worldScale-center.y+height/2})),bounds));
    }
    if(commands.length)parts.push(`<path class="rail-source-track" d="${commands.join('')}"><title>NIMBY Rails 원본 일반철도 노선도</title></path>`);
   }
@@ -442,7 +464,7 @@ export function mountRailMap(host,options){
     parts.push(`<path class="rail-junction-estimate" d="${d}"><title>${escapeHtml(junction.name)} · 추정 연결</title></path>`);
    }
   }
-  const routePath=selectedRoutePath(state.paths,selectedJunctions,project);
+  const routePath=selectedRoutePath(state.paths,selectedJunctions,project,bounds);
   if(routePath){
    const color=escapeHtml(state.selectedColor||'#176cf4');
    parts.push(`<path class="rail-selected-outline" d="${routePath}"></path><path class="rail-selected-path" d="${routePath}" style="--train-color:${color}"></path>`);
@@ -477,7 +499,10 @@ export function mountRailMap(host,options){
   staticLayer.innerHTML=parts.join('');
   if(focusedStation)[...staticLayer.querySelectorAll('[data-map-station]')].find(item=>item.dataset.mapStation===focusedStation)?.focus({preventScroll:true});
   }
-  attr(staticLayer,'transform',`translate(${cachedView.center.x-viewCenter.x} ${cachedView.center.y-viewCenter.y})`);
+  const cachedScale=2**(state.zoom-cachedView.zoom);
+  const offsetX=(cachedView.center.x-width/2)*cachedScale-viewCenter.x+width/2;
+  const offsetY=(cachedView.center.y-height/2)*cachedScale-viewCenter.y+height/2;
+  attr(staticLayer,'transform',`translate(${offsetX} ${offsetY}) scale(${cachedScale})`);
   attr(svg,'viewBox',`0 0 ${width} ${height}`);
   const selected=state.markers.find(item=>item.selected);
   const neighbors=Boolean(state.hasSelection&&state.zoom>=10);
@@ -525,7 +550,12 @@ export function mountRailMap(host,options){
  const local=(x,y)=>{const box=host.getBoundingClientRect();return {x:x-box.left-host.clientWidth/2,y:y-box.top-host.clientHeight/2};};
  const anchorAt=(offset)=>{const center=mercatorPoint(state.center,state.zoom);return mercatorCoordinate({x:center.x+offset.x,y:center.y+offset.y},state.zoom);};
  const setView=(zoom,anchor,offset)=>{
-  state.zoom=clampMapZoom(zoom);
+  const nextZoom=clampMapZoom(zoom);
+  if(nextZoom!==state.zoom){
+   clearTimeout(settleZoomTimer);
+   settleZoomTimer=setTimeout(()=>{staticDirty=true;schedule();},120);
+  }
+  state.zoom=nextZoom;
   const point=mercatorPoint(anchor,state.zoom);
   state.center=mercatorCoordinate({x:point.x-offset.x,y:point.y-offset.y},state.zoom);
   schedule();
@@ -598,8 +628,11 @@ export function mountRailMap(host,options){
  const observer=new ResizeObserver(()=>{staticDirty=true;schedule();});observer.observe(host);render();
  return {view(){return {center:state.center,zoom:state.zoom};},
  nearViewport(coord){
-  const center=mercatorPoint(state.center,state.zoom),point=mercatorPoint(coord,state.zoom);
-  return Math.abs(point.x-center.x)<host.clientWidth/2+pad&&Math.abs(point.y-center.y)<host.clientHeight/2+pad;
+  if(nearCenter!==state.center||nearZoom!==state.zoom){
+   nearCenter=state.center;nearZoom=state.zoom;nearPoint=mercatorPoint(nearCenter,nearZoom);
+  }
+  const point=mercatorPoint(coord,nearZoom);
+  return Math.abs(point.x-nearPoint.x)<viewportWidth/2+pad&&Math.abs(point.y-nearPoint.y)<viewportHeight/2+pad;
  },
  centerTrain(coord){
   const point=mercatorPoint(coord,state.zoom),room=options.visibleHeight?.()??host.clientHeight;
@@ -608,5 +641,5 @@ export function mountRailMap(host,options){
  },
  update(next){
   for(const key of ['paths','junctions','selectedStops','selectedColor','nextStop','closure','settings'])if(key in next&&next[key]!==state[key])staticDirty=true;
-  state={...state,...next,settings:{...state.settings,...next.settings}};schedule();},focus(coord,zoom=Math.max(state.zoom,9)){if(validCoord(coord)){state.center={lat:+coord.lat,lon:+coord.lon};state.zoom=clampMapZoom(zoom);schedule();}},fit(coords,padding={top:70,right:40,bottom:175,left:40}){const valid=coords.filter(validCoord);if(!valid.length)return;const base=valid.map(coord=>mercatorPoint(coord,0)),minX=Math.min(...base.map(point=>point.x)),maxX=Math.max(...base.map(point=>point.x)),minY=Math.min(...base.map(point=>point.y)),maxY=Math.max(...base.map(point=>point.y)),width=Math.max(120,host.clientWidth-padding.left-padding.right),height=Math.max(120,host.clientHeight-padding.top-padding.bottom),zoom=Math.max(5,Math.min(11,Math.floor(Math.log2(Math.min(width/Math.max(.000001,maxX-minX),height/Math.max(.000001,maxY-minY))))));state.zoom=zoom;state.center=mercatorCoordinate({x:(minX+maxX)/2*2**zoom+(padding.right-padding.left)/2,y:(minY+maxY)/2*2**zoom+(padding.bottom-padding.top)/2},zoom);schedule();},destroy(){destroyed=true;cancelAnimationFrame(frame);observer.disconnect();host.innerHTML='';host.classList.remove('rail-map-engine');}};
+  state={...state,...next,settings:{...state.settings,...next.settings}};schedule();},focus(coord,zoom=Math.max(state.zoom,9)){if(validCoord(coord)){state.center={lat:+coord.lat,lon:+coord.lon};state.zoom=clampMapZoom(zoom);schedule();}},fit(coords,padding={top:70,right:40,bottom:175,left:40}){const valid=coords.filter(validCoord);if(!valid.length)return;const base=valid.map(coord=>mercatorPoint(coord,0)),minX=Math.min(...base.map(point=>point.x)),maxX=Math.max(...base.map(point=>point.x)),minY=Math.min(...base.map(point=>point.y)),maxY=Math.max(...base.map(point=>point.y)),width=Math.max(120,host.clientWidth-padding.left-padding.right),height=Math.max(120,host.clientHeight-padding.top-padding.bottom),zoom=Math.max(5,Math.min(11,Math.floor(Math.log2(Math.min(width/Math.max(.000001,maxX-minX),height/Math.max(.000001,maxY-minY))))));state.zoom=zoom;state.center=mercatorCoordinate({x:(minX+maxX)/2*2**zoom+(padding.right-padding.left)/2,y:(minY+maxY)/2*2**zoom+(padding.bottom-padding.top)/2},zoom);schedule();},destroy(){destroyed=true;clearTimeout(settleZoomTimer);cancelAnimationFrame(frame);observer.disconnect();host.innerHTML='';host.classList.remove('rail-map-engine');}};
 }

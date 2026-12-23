@@ -36,20 +36,71 @@ export function junctionCommand({anchors,verified},project){
 // Paint the entire selected route with one outline and one foreground. A
 // confidence transition is not a stroke endpoint. Actual gaps keep a move
 // command unless an explicit display connector exists for those endpoints.
-export function selectedRoutePath(paths,junctions,project){
+export function selectedRoutePath(paths,junctions,project,bounds){
  const connections=new Map(junctions.map(junction=>[
   `${coordId(junction.anchors[1])}|${coordId(junction.anchors[2])}`,junction
  ]));
- const commands=[];
+ const stroke=railStroke(bounds);
  let previous;
  for(const path of paths){
   if(path.length<2)continue;
   const start=path[0].coord;
   const join=previous&&connections.get(`${coordId(previous)}|${coordId(start)}`);
-  if(join)commands.push(junctionCommand(join,project));
-  else if(!previous||coordId(previous)!==coordId(start))commands.push(`M${svgPoint(project(start))}`);
-  for(const point of path.slice(1))commands.push(`L${svgPoint(project(point.coord))}`);
+  if(join)stroke.junction(join,project);
+  else if(!previous||coordId(previous)!==coordId(start))stroke.break();
+  stroke.lines(path.map(point=>project(point.coord)));
   previous=path.at(-1).coord;
  }
- return commands.join(' ');
+ return stroke.commands.join(' ');
+}
+
+export function clippedRailPath(points,bounds){
+ const stroke=railStroke(bounds);
+ stroke.lines(points);
+ return stroke.commands.join(' ');
+}
+
+// Keep distant geography out of the SVG path at street zoom.
+function railStroke(bounds){
+ const commands=[];
+ let last;
+ const move=point=>{
+  const key=svgPoint(point);
+  if(last!==key)commands.push(`M${key}`);
+ };
+ const line=(a,b)=>{
+  const clipped=bounds?clipSegment(a,b,bounds):[a,b];
+  if(!clipped){last=undefined;return;}
+  const [from,to]=clipped,key=svgPoint(to);
+  if(svgPoint(from)===key)return;
+  move(from);
+  commands.push(`L${key}`);
+  last=key;
+ };
+ return {
+  commands,
+  break(){last=undefined;},
+  lines(points){for(let i=1;i<points.length;i++)line(points[i-1],points[i]);},
+  junction(junction,project){
+   const [a,b,c,d]=junction.anchors.map(project),controls=curveControls(a,b,c,d);
+   const visible=point=>!bounds||point.x>=bounds.left&&point.x<=bounds.right&&point.y>=bounds.top&&point.y<=bounds.bottom;
+   if(junction.verified||!controls||![b,c,...controls].every(visible)){line(b,c);return;}
+   move(b);
+   last=svgPoint(c);
+   commands.push(`C${controls.map(svgPoint).join(' ')} ${last}`);
+  }
+ };
+}
+
+function clipSegment(a,b,{left,top,right,bottom}){
+ if(Math.max(a.x,b.x)<left||Math.min(a.x,b.x)>right||Math.max(a.y,b.y)<top||Math.min(a.y,b.y)>bottom)return null;
+ if(a.x>=left&&a.x<=right&&a.y>=top&&a.y<=bottom&&b.x>=left&&b.x<=right&&b.y>=top&&b.y<=bottom)return [a,b];
+ const dx=b.x-a.x,dy=b.y-a.y;
+ let start=0,end=1;
+ for(const [direction,offset] of [[-dx,a.x-left],[dx,right-a.x],[-dy,a.y-top],[dy,bottom-a.y]]){
+  if(direction<0)start=Math.max(start,offset/direction);
+  else if(direction>0)end=Math.min(end,offset/direction);
+ }
+ if(start>=end)return null;
+ return [{x:a.x+start*dx,y:a.y+start*dy},{x:a.x+end*dx,y:a.y+end*dy}];
 }

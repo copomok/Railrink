@@ -32,7 +32,7 @@ body[data-screen="rail-map"] main{height:100%;overflow:hidden}
 .rail-live-canvas .rail-map-controls button{width:44px;min-height:44px}
 .rail-live-canvas .rail-map-scale{display:none}
 .rail-live-canvas .rail-map-attribution{top:150px;bottom:auto}
-.rail-source-track{stroke-width:var(--rail-track-width,2.4px);stroke:#4f7fb7;opacity:.72;filter:drop-shadow(0 0 1px #fff)}.rail-map-overlay:has(.rail-selected-path) .rail-source-track{opacity:.32}.rail-selected-path{stroke-width:var(--rail-selected-width,6px)}.rail-train-marker circle{fill:var(--marker-color,#176cf4);stroke-width:1.5}
+.rail-source-track{stroke-width:var(--rail-track-width,2.4px);stroke:#4f7fb7;opacity:.72}.rail-map-overlay:has(.rail-selected-path) .rail-source-track{opacity:.32}.rail-selected-path{stroke-width:var(--rail-selected-width,6px)}.rail-train-marker circle{fill:var(--marker-color,#176cf4);stroke-width:1.5}
 .rail-train-marker.selected circle{stroke-width:2.5}
 .rail-train-marker .rail-marker-hit{fill:transparent;stroke:none;filter:none;pointer-events:all}
 .rail-train-marker:focus-visible{outline:none}
