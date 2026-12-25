@@ -107,6 +107,15 @@ with tempfile.TemporaryDirectory(prefix='rail-follow-') as directory:
             page.locator('dialog[open]').wait_for()
             page.keyboard.press('Escape')
             page.locator('dialog[open]').wait_for(state='detached')
+            # The selected station layer must redraw even when its route
+            # is clipped entirely out of the viewport.
+            for target in [(350, 300), (350, 300), (350, 300)]:
+                page.mouse.move(100, 450)
+                page.mouse.down()
+                page.mouse.move(*target, steps=3)
+                page.mouse.up()
+            assert not errors, errors
+
             assert card.is_visible()
 
             for width in (320, 360, 384, 412):

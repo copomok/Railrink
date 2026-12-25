@@ -465,9 +465,9 @@ export function mountRailMap(host,options){
     parts.push(`<path class="rail-junction-estimate" d="${d}"><title>${escapeHtml(junction.name)} · 추정 연결</title></path>`);
    }
   }
+  const color=escapeHtml(state.selectedColor||'#176cf4');
   const routePath=selectedRoutePath(state.paths,selectedJunctions,project,bounds);
   if(routePath){
-   const color=escapeHtml(state.selectedColor||'#176cf4');
    parts.push(`<path class="rail-selected-outline" d="${routePath}"></path><path class="rail-selected-path" d="${routePath}" style="--train-color:${color}"></path>`);
   }
   if(state.closure){
