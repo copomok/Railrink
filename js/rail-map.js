@@ -352,7 +352,7 @@ const clampMapZoom=zoom=>Math.max(5,Math.min(MAX_MAP_ZOOM,zoom));
 
 export function mountRailMap(host,options){
  let state={center:options.center||{lat:36.1,lon:127.8},zoom:clampMapZoom(options.zoom||6),network:options.network,paths:options.paths||[],selectedStops:options.selectedStops||[],selectedColor:options.selectedColor,markers:options.markers||[],settings:{tracks:true,stationNames:true,background:true,...options.settings}};
- host.classList.add('rail-map-engine');host.innerHTML='<div class="rail-map-tiles" aria-hidden="true"></div><svg class="rail-map-overlay" role="group" aria-label="NIMBIRAIL 철도 지도"></svg><div class="rail-map-controls"><button type="button" data-map-zoom="in" aria-label="지도 확대">＋</button><button type="button" data-map-zoom="out" aria-label="지도 축소">−</button><button type="button" data-map-home aria-label="전국 보기">⌾</button></div><span class="rail-map-scale"></span><a class="rail-map-attribution" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>';
+ host.classList.add('rail-map-engine');host.innerHTML='<div class="rail-map-tiles" aria-hidden="true"></div><svg class="rail-map-overlay" preserveAspectRatio="none" role="group" aria-label="NIMBIRAIL 철도 지도"></svg><div class="rail-map-controls"><button type="button" data-map-zoom="in" aria-label="지도 확대">＋</button><button type="button" data-map-zoom="out" aria-label="지도 축소">−</button><button type="button" data-map-home aria-label="전국 보기">⌾</button></div><span class="rail-map-scale"></span><a class="rail-map-attribution" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>';
  const tiles=host.querySelector('.rail-map-tiles'),svg=host.querySelector('.rail-map-overlay'),scale=host.querySelector('.rail-map-scale');
  svg.innerHTML='<g class="rail-map-static"></g><g class="rail-map-trains"></g>';
  const staticLayer=svg.firstElementChild,trainLayer=svg.lastElementChild,markerNodes=new Map();
@@ -432,11 +432,11 @@ export function mountRailMap(host,options){
   host.querySelector('.rail-map-attribution').hidden=!state.settings.background;
   }
 
-  // Reproject the rail layer on the same frame as the tiles for every zoom
-  // step. Reuse its cached translation only at the same geographic scale.
+  // Draw rails, stops and markers directly in viewport pixels. Do not
+  // leave the rail layer on a separately transformed camera.
   if(staticDirty||!cachedView||cachedView.zoom!==state.zoom||
      cachedView.width!==width||cachedView.height!==height||
-     Math.abs(cachedView.center.x-viewCenter.x)>pad/2||Math.abs(cachedView.center.y-viewCenter.y)>pad/2){
+     Math.hypot(cachedView.center.x-viewCenter.x,cachedView.center.y-viewCenter.y)>=.35){
   cachedView={center:viewCenter,zoom:state.zoom,width,height};
   staticDirty=false;
   const visible=point=>point.x>-pad&&point.y>-pad&&point.x<width+pad&&point.y<height+pad,parts=[],labelCells=new Set(),labelCell=point=>`${Math.floor(point.x/88)},${Math.floor(point.y/34)}`;
@@ -500,7 +500,7 @@ export function mountRailMap(host,options){
   staticLayer.innerHTML=parts.join('');
   if(focusedStation)[...staticLayer.querySelectorAll('[data-map-station]')].find(item=>item.dataset.mapStation===focusedStation)?.focus({preventScroll:true});
   }
-  attr(staticLayer,'transform',`translate(${cachedView.center.x-viewCenter.x} ${cachedView.center.y-viewCenter.y})`);
+
   attr(svg,'viewBox',`0 0 ${width} ${height}`);
   const selected=state.markers.find(item=>item.selected);
   const neighbors=Boolean(state.hasSelection&&state.zoom>=10);
@@ -554,7 +554,7 @@ export function mountRailMap(host,options){
   schedule();
  };
  const releaseCamera=()=>{
-  if(!state.tracking)return;
+  if(!state.tracking||state.tracking==='locked')return;
   state.tracking=null;
   options.onPan?.();
  };
@@ -616,6 +616,7 @@ export function mountRailMap(host,options){
   if(!host.hasPointerCapture(event.pointerId))host.setPointerCapture(event.pointerId);
   const pinching=start.distance&&current.distance;
   const delta=pinching?Math.log2(current.distance/start.distance):0;
+  if(state.tracking==='locked'&&!pinching)return;
   releaseCamera();
   setView(zoom+delta,anchor,local(current.x,current.y));
  });

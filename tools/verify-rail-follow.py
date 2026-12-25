@@ -56,14 +56,10 @@ with tempfile.TemporaryDirectory(prefix='rail-follow-') as directory:
             }"""
             page.wait_for_function(centering)
             assert page.locator('.rail-train-marker').count() == 1
-            assert page.evaluate("""async () => {
-                const positions = [];
-                for (let i=0;i<5;i++){
-                    await new Promise(requestAnimationFrame);
-                    positions.push(document.querySelector('.rail-map-static').getAttribute('transform'));
-                }
-                return new Set(positions).size >= 3;
-            }""")
+            previous_center = page.locator('#rail-map-canvas').get_attribute('data-center')
+            page.clock.run_for(1000)
+            assert page.locator('#rail-map-canvas').get_attribute('data-center') != previous_center
+            assert page.locator('.rail-map-static').get_attribute('transform') is None
             page.mouse.move(70, 320)
             page.mouse.down()
             page.mouse.move(130, 365, steps=4)
@@ -81,10 +77,7 @@ with tempfile.TemporaryDirectory(prefix='rail-follow-') as directory:
             page.mouse.down()
             page.mouse.move(150, 370, steps=4)
             page.mouse.up()
-            assert follow.get_attribute('aria-pressed') == 'false'
-
-            follow.click()
-            page.wait_for_function(centering)
+            assert follow.get_attribute('data-locked') == 'true'
             session = context.new_cdp_session(page)
             for event, points in [('touchStart', [(140,330), (250,330)]),
                                   ('touchMove', [(96,330), (294,330)]), ('touchEnd', [])]:
@@ -92,23 +85,24 @@ with tempfile.TemporaryDirectory(prefix='rail-follow-') as directory:
                     {'id': index, 'x': x, 'y': y} for index, (x,y) in enumerate(points)
                 ]})
             page.wait_for_function("Number(document.querySelector('#rail-map-canvas').dataset.zoom)>6.5")
-            assert follow.get_attribute('aria-pressed') == 'false'
+            assert follow.get_attribute('data-locked') == 'true'
+            page.wait_for_function(centering)
             page.locator('[data-map-zoom=in]').evaluate(
                 'button => { for (let step=0;step<20;step++) button.click(); }')
             page.wait_for_function("document.querySelector('#rail-map-canvas').dataset.zoom==='19.000'")
-            follow.click()
             page.wait_for_function(centering)
             assert page.locator('.rail-source-track').count() == 1
             assert '문의까지' in card.locator('.trainProgress').inner_text()
+            assert page.locator('.rail-train-marker.selected').evaluate(
+                "marker => getComputedStyle(marker).outlineStyle === 'none'")
             page.screenshot(path=out / 'follow-max-zoom-412.png')
             page.locator('[data-map-zoom=out]').evaluate(
                 'button => { for (let step=0;step<11;step++) button.click(); }')
             page.wait_for_function("document.querySelector('#rail-map-canvas').dataset.zoom==='8.000'")
+            page.wait_for_function(centering)
+            assert follow.get_attribute('data-locked') == 'true'
+            follow.click()
             assert follow.get_attribute('aria-pressed') == 'false'
-            assert card.is_visible()
-            center = page.locator('#rail-map-canvas').get_attribute('data-center')
-            page.clock.run_for(250)
-            assert page.locator('#rail-map-canvas').get_attribute('data-center') == center
             card.locator('.trainDetails').click()
             page.locator('dialog[open]').wait_for()
             page.keyboard.press('Escape')

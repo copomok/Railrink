@@ -385,7 +385,7 @@ function railMapPage(){
  const controller=mountRailMap(host,{
   network,center:railMapFocus||saved?.center,zoom:railMapFocus?9:saved?.zoom||6,settings:mapSettings,
   visibleHeight:()=>visibleHeight,
-  onStation:openStationMap,onPan:()=>setTracking('off'),
+  onStation:openStationMap,onPan:()=>{if(tracking==='follow')setTracking('off');},
   onTrain:key=>selectTrain(model.byKey.get(key),allMarkers.find(marker=>marker.key===key))
  });
  railMapFocus=null;
