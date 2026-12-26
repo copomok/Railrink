@@ -376,6 +376,7 @@ function buildTrainTrackRoute(model,train,display){
     }else {
      if(partIndex===0)missingSegments++;
      if(display){
+      if(current.length>1&&points.length>1)junctions.push({anchors:[current.at(-2).coord,last.coord,first.coord,points[1].coord]});
       // When the outgoing route returns almost exactly to the arrival
       // anchor, omit that short out-and-back before estimating the join.
       const next=points[1];
@@ -619,6 +620,8 @@ export function mountRailMap(host,options){
   staticDirty=false;
   const visible=point=>point.x>-pad&&point.y>-pad&&point.x<width+pad&&point.y<height+pad,parts=[],labelCells=new Set(),labelCell=point=>`${Math.floor(point.x/88)},${Math.floor(point.y/34)}`;
   const bounds={left:-pad,top:-pad,right:width+pad,bottom:height+pad};
+  const project=coord=>screen(coord,center,width,height);
+  const selectedJunctions=state.junctions||[];
   if(state.settings.tracks&&state.network.geometry?.length){
    const left=(center.x-width/2-pad)/worldScale,right=(center.x+width/2+pad)/worldScale;
    const top=(center.y-height/2-pad)/worldScale,bottom=(center.y+height/2+pad)/worldScale;
@@ -627,22 +630,19 @@ export function mountRailMap(host,options){
     if(path.right<left||path.left>right||path.bottom<top||path.top>bottom)continue;
     commands.push(clippedRailPath(path.points.map(point=>({x:point.x*worldScale-center.x+width/2,y:point.y*worldScale-center.y+height/2})),bounds));
    }
-   if(commands.length)parts.push(`<path class="rail-source-track" d="${commands.join('')}"><title>NIMBY Rails 원본 일반철도 노선도</title></path>`);
+   if(state.network.source?.sourceVersion===junctionSourceVersion){
+    const keyFor=({anchors})=>edgeKey(coordKey(anchors[1]),coordKey(anchors[2]));
+    const drawnKeys=new Set(selectedJunctions.map(keyFor));
+    for(const junction of estimatedBaseJunctions){
+     if(drawnKeys.has(keyFor(junction)))continue;
+     const start=project(junction.anchors[1]),end=project(junction.anchors[2]);
+     if((!visible(start)&&!visible(end))||Math.hypot(end.x-start.x,end.y-start.y)<2)continue;
+     commands.push(`M${start.x.toFixed(2)} ${start.y.toFixed(2)} ${junctionCommand(junction,project)}`);
+    }
+   }
+   if(commands.length)parts.push(`<path class="rail-source-track" d="${commands.join('')}"><title>NIMBY Rails 일반철도 노선도</title></path>`);
   }
   else if(state.settings.tracks)for(const edge of state.network.edges){const a=screen(edge.a.coord,center,width,height),b=screen(edge.b.coord,center,width,height);if(!visible(a)&&!visible(b)&&((a.x<0&&b.x<0)||(a.x>width&&b.x>width)||(a.y<0&&b.y<0)||(a.y>height&&b.y>height)))continue;const primary=[...edge.lines][0];parts.push(`<line class="rail-network-edge" x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}" style="--line-color:${lineColor(primary)}"><title>${escapeHtml([...edge.lines].join(' · '))}</title></line>`);}
-  const project=coord=>screen(coord,center,width,height);
-  const selectedJunctions=state.junctions||[];
-  const keyFor=junction=>edgeKey(coordKey(junction.anchors[1]),coordKey(junction.anchors[2]));
-  const drawnKeys=new Set(selectedJunctions.map(keyFor));
-  if(state.settings.tracks&&state.network.source?.sourceVersion===junctionSourceVersion){
-   for(const junction of estimatedBaseJunctions){
-    if(drawnKeys.has(keyFor(junction)))continue;
-    const start=project(junction.anchors[1]),end=project(junction.anchors[2]);
-    if((!visible(start)&&!visible(end))||Math.hypot(end.x-start.x,end.y-start.y)<2)continue;
-    const d=`M${start.x.toFixed(2)} ${start.y.toFixed(2)} ${junctionCommand(junction,project)}`;
-    parts.push(`<path class="rail-junction-estimate" d="${d}"><title>${escapeHtml(junction.name)} · 추정 연결</title></path>`);
-   }
-  }
   const color=escapeHtml(state.selectedColor||'#176cf4');
   const routePath=selectedRoutePath(state.paths,selectedJunctions,project,bounds);
   if(routePath){

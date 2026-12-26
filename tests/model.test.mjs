@@ -7,6 +7,7 @@ import path from 'node:path';
 import {runtimeSource,sharedFiles,sourceRoot,tokenSource,ticketExcludedFiles} from '../tools/source.mjs';
 import {createModel,kstDate,addDays,STORE_KEY} from '../js/model.js';
 import {mercatorPoint,buildRailNetwork,snapshotTrackCoordinate,stationTimetable,trainDisplayRoute,trainRunQuery,trainTrackRoute} from '../js/rail-map.js';
+import {selectedRoutePath} from '../js/rail-junctions.js';
 import {prepareTrainMotion,trainMotionAt} from '../js/rail-map-motion.js';
 import {operationSnapshot} from '../js/operations.js';
 const memory=new Map();
@@ -402,6 +403,8 @@ test('every scheduled train has continuous display motion, including the Jeolla 
   if(snapshot.trainPhase==='cancelled')continue;
   const route=trainDisplayRoute(model,train),motion=prepareTrainMotion(route,snapshot);
   assert.equal(route.paths.length,1,train.no);
+  const svg=selectedRoutePath(route.paths,route.junctions,coord=>mercatorPoint(coord,12));
+  assert.equal(svg.match(/M/g)?.length,1,train.no);
   const onJeolla=train.line.split('·').includes('전라선');
   trains++;
   if(onJeolla)jeolla++;

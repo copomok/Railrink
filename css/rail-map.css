@@ -225,5 +225,3 @@ body[data-screen="rail-map"] main{height:100%;overflow:hidden}
 .trainClose {flex:0 0 44px;padding:0;background:transparent;position:relative;z-index:0}
 .trainClose::before {content:"";position:absolute;inset:6px;border-radius:50%;background:var(--bg);z-index:-1}
 .trainClose svg {display:block;stroke-linecap:round}
-
-.rail-junction-estimate{fill:none;stroke:var(--train-color,#4f7fb7);stroke-width:var(--rail-track-width,2.4px);stroke-linecap:round;opacity:.9;vector-effect:non-scaling-stroke}
