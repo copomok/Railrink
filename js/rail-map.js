@@ -1,3 +1,4 @@
+import {railLayers} from './rail-infrastructure.js';
 import {addDays,kstDate} from './model.js';
 import {operationPosition,operationSnapshot} from './operations.js';
 import {railServiceDate} from './railway-time.js';
@@ -85,10 +86,8 @@ export function buildRailNetwork(model){
  }
  const rawGeometry=(model.data.latestMap?.tracks||[]).filter(path=>Array.isArray(path)&&path.length>1),geometry=[];
  if(rawGeometry.length)geometry.push(...rawGeometry);else for(const route of mainline?.routes||[]){let current=[];for(const raw of route.displaySegments||route.segments||[]){const segment=(raw||[]).filter(([lon,lat])=>Number.isFinite(+lon)&&Number.isFinite(+lat));if(segment.length<2){if(current.length>1)geometry.push(current);current=[];continue;}const joined=current.length&&current.at(-1)[0]===segment[0][0]&&current.at(-1)[1]===segment[0][1];if(current.length&&!joined){geometry.push(current);current=[];}current.push(...(current.length?segment.slice(1):segment));}if(current.length>1)geometry.push(current);}
- const topologyGeometry=(mainline?.topologyLinks||[]).map(link=>link.geometry).filter(path=>Array.isArray(path)&&path.length>1);
- const recoveredDisplayGeometry=(mainline?.recoveredDisplayTracks||[]).map(track=>track.geometry);
- const renderGeometry=topologyGeometry.length||recoveredDisplayGeometry.length?[...geometry,...topologyGeometry,...recoveredDisplayGeometry]:geometry;
- const result={stations:[...stations.values()],edges:[...edges.values()],geometry,renderGeometry,topologyGeometry,stationByName:stations,
+ const layers=railLayers(geometry,mainline);
+ const result={stations:[...stations.values()],edges:[...edges.values()],...layers,stationByName:stations,
   lines:[...lineCounts].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'ko')).map(([name,services])=>({name,services})),
   source:mainline?.source?{...mainline.source,mainlineOnly:false,routeSelectionMainlineOnly:true,exactTrackGeometry:Boolean(rawGeometry.length),rawTrackCount:rawGeometry.length,trainCount:model.trains.length,renderedStationCount:stations.size,linkedStationCount:[...stations.values()].filter(station=>!station.mapOnly).length}:{kind:'timetable-coordinate-topology',mainlineOnly:false,exactTrackGeometry:false,trainCount:model.trains.length,stationCount:stations.size,linkedStationCount:[...stations.values()].filter(station=>!station.mapOnly).length}
  };
