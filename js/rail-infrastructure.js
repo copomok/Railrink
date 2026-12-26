@@ -76,3 +76,54 @@ export function railCorridors(geometry) {
     eastOfNoksapyeong:[r.noksapyeong.slice(56,60),r.jamsil.slice(2)]
   };
 }
+
+// The save joins the approach endpoints with chords. The intermediate points
+// follow the marked Suncheon–Byeollyang alignment, tied to the save endpoints.
+const suncheonSave='9ef9cd8bec9a773e43830e11d07ea7a2f3b1206f4faa7b374e5e08adbbf61530';
+const suncheonApproaches=[
+ [[127.48622,34.935203],[127.500299,34.947348]],
+ [[127.486269,34.935183],[127.503903,34.945655]]
+];
+const suncheonTrace=[
+ [98,900],[115,850],[133,785],[149,728],[184,661],[228,605],
+ [258,549],[282,512],[308,485],[337,475],[369,477],[410,489],[445,513]
+];
+function suncheonCurve(start,end){
+ const [west,east]=suncheonApproaches[0];
+ return suncheonTrace.map(([x,y])=>{
+  const along=(x-92)/378,height=(934-y)/400;
+  const merge=along**4;
+  return [start[0]+(east[0]-west[0])*along+(end[0]-start[0]-east[0]+west[0])*merge,
+   start[1]+(east[1]-west[1])*height+(end[1]-start[1]-east[1]+west[1])*merge];
+ });
+}
+
+export function suncheonDisplayTracks(paths,sourceVersion){
+ if(sourceVersion!==suncheonSave)return paths;
+ const curves=new Map();
+ for(const [start,end] of suncheonApproaches){
+  const curve=suncheonCurve(start,end);
+  curves.set(`${start}|${end}`,curve);
+  curves.set(`${end}|${start}`,[...curve].reverse());
+ }
+ return paths.map(path=>{
+  let repaired;
+  for(let i=1;i<path.length;i++){
+   const curve=curves.get(`${path[i-1]}|${path[i]}`);
+   if(curve){repaired??=path.slice(0,i);repaired.push(...curve);}
+   repaired?.push(path[i]);
+  }
+  return repaired||path;
+ });
+}
+
+export function suncheonByeollyangPath(latest){
+ if(latest?.source?.sha256!==suncheonSave)return null;
+ const [start,end]=suncheonApproaches[0];
+ const track=latest.tracks[744],stationTrack=latest.tracks[747];
+ if(track?.[7]?.join()!==start.join()||track[8]?.join()!==end.join()||
+    stationTrack?.[1]?.join()!==end.join()||stationTrack[2]?.join()!=='127.504943,34.945207')return null;
+ const lon=127.50224,[nextLon,nextLat]=stationTrack[2];
+ const lat=end[1]+(nextLat-end[1])*(lon-end[0])/(nextLon-end[0]);
+ return [...track.slice(1,8),...suncheonCurve(start,end),end,[lon,lat]];
+}

@@ -1,4 +1,4 @@
-import {railLayers} from './rail-infrastructure.js';
+import {railLayers,suncheonByeollyangPath,suncheonDisplayTracks} from './rail-infrastructure.js';
 import {addDays,kstDate} from './model.js';
 import {operationPosition,operationSnapshot} from './operations.js';
 import {railServiceDate} from './railway-time.js';
@@ -8,6 +8,7 @@ const networkCache=new WeakMap(),routingGraphCache=new WeakMap(),stationRouteCac
 const validCoord=value=>value&&Number.isFinite(+value.lat)&&Number.isFinite(+value.lon)&&Math.abs(+value.lat)<=85&&Math.abs(+value.lon)<=180;
 const cleanName=value=>String(value||'').replace(/역$/,'').trim();
 const edgeKey=(a,b)=>a<b?`${a}\u0000${b}`:`${b}\u0000${a}`;
+const latestSourceVersion=model=>model.data.latestMap?.source?.sha256;
 const distanceKm=(a,b)=>{const lat=(a.lat+b.lat)*Math.PI/360,x=(b.lon-a.lon)*Math.cos(lat),y=b.lat-a.lat;return Math.hypot(x,y)*111.195;};
 // Representative paths came from an older display-only extractor. Some station
 // throats contain a short excursion that returns to the same place. Erase only
@@ -87,7 +88,7 @@ export function buildRailNetwork(model){
  const rawGeometry=(model.data.latestMap?.tracks||[]).filter(path=>Array.isArray(path)&&path.length>1),geometry=[];
  if(rawGeometry.length)geometry.push(...rawGeometry);else for(const route of mainline?.routes||[]){let current=[];for(const raw of route.displaySegments||route.segments||[]){const segment=(raw||[]).filter(([lon,lat])=>Number.isFinite(+lon)&&Number.isFinite(+lat));if(segment.length<2){if(current.length>1)geometry.push(current);current=[];continue;}const joined=current.length&&current.at(-1)[0]===segment[0][0]&&current.at(-1)[1]===segment[0][1];if(current.length&&!joined){geometry.push(current);current=[];}current.push(...(current.length?segment.slice(1):segment));}if(current.length>1)geometry.push(current);}
  const layers=railLayers(geometry,mainline);
- const result={stations:[...stations.values()],edges:[...edges.values()],...layers,stationByName:stations,
+ const result={stations:[...stations.values()],edges:[...edges.values()],...layers,renderGeometry:suncheonDisplayTracks(layers.renderGeometry,latestSourceVersion(model)),stationByName:stations,
   lines:[...lineCounts].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'ko')).map(([name,services])=>({name,services})),
   source:mainline?.source?{...mainline.source,mainlineOnly:false,routeSelectionMainlineOnly:true,exactTrackGeometry:Boolean(rawGeometry.length),rawTrackCount:rawGeometry.length,trainCount:model.trains.length,renderedStationCount:stations.size,linkedStationCount:[...stations.values()].filter(station=>!station.mapOnly).length}:{kind:'timetable-coordinate-topology',mainlineOnly:false,exactTrackGeometry:false,trainCount:model.trains.length,stationCount:stations.size,linkedStationCount:[...stations.values()].filter(station=>!station.mapOnly).length}
  };
@@ -126,7 +127,12 @@ function stationRoute(model,from,to,line='',grade=''){
  let cache=stationRouteCache.get(model);
  if(!cache){cache=new Map();stationRouteCache.set(model,cache);}
  const key=JSON.stringify([start.name,end.name,line,grade]);
- if(!cache.has(key))cache.set(key,daejeonHighSpeedApproach(model,start,end,resolveStationRoute(model,start,end,line,grade)));
+ if(!cache.has(key)){
+  const suncheon=edgeKey(start.name,end.name)===edgeKey('순천','별량')&&suncheonByeollyangPath(model.data.latestMap);
+  const geometry=suncheon&&(start.name==='별량'?suncheon:[...suncheon].reverse()).map(([lon,lat])=>({lon,lat}));
+  cache.set(key,geometry?{geometry,line:'경전선',representative:true}:
+   daejeonHighSpeedApproach(model,start,end,resolveStationRoute(model,start,end,line,grade)));
+ }
  return cache.get(key);
 }
 
@@ -206,7 +212,7 @@ const coordKey=({lon,lat})=>`${lon},${lat}`;
 function sourceEdges(network){
  if(sourceEdgeCache.has(network))return sourceEdgeCache.get(network);
  const edges=new Set(),neighbors=new Map();
- for(const path of network.renderGeometry)for(let i=1;i<path.length;i++){
+ for(const path of [...network.routingGeometry,...network.recoveredDisplayGeometry])for(let i=1;i<path.length;i++){
   const a=path[i-1],b=path[i],ak=a.join(','),bk=b.join(',');
   if(ak===bk||edges.has(edgeKey(ak,bk)))continue;
   edges.add(edgeKey(ak,bk));

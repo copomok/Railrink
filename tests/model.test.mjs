@@ -422,3 +422,32 @@ test('every scheduled train has continuous display motion, including the Jeolla 
  }
  assert.ok(trains>1800&&jeolla>100&&estimatedJeolla>0);
 });
+
+test('Suncheon–Byeollyang trains and the base map share the corrected west approach',()=>{
+ const network=buildRailNetwork(model);
+ const chords=[
+  ['127.48622,34.935203','127.500299,34.947348'],
+  ['127.486269,34.935183','127.503903,34.945655']
+ ];
+ const hasChord=(paths,[a,b])=>paths.some(path=>path.some((point,i)=>
+  point.join()===a&&path[i+1]?.join()===b||point.join()===b&&path[i+1]?.join()===a));
+ for(const chord of chords){
+  assert.ok(hasChord(network.geometry,chord));
+  assert.ok(!hasChord(network.renderGeometry,chord));
+ }
+ const directions=new Set();
+ for(const train of model.trains){
+  const i=train.stops.findIndex((stop,index)=>['순천','별량'].includes(stop.s)&&
+   ['순천','별량'].includes(train.stops[index+1]?.s)&&stop.s!==train.stops[index+1].s);
+  if(i<0)continue;
+  directions.add(train.stops[i].s);
+  const route=trainDisplayRoute(model,train);
+  assert.equal(route.paths.length,1,train.no);
+  const path=route.paths[0],from=path.findIndex(point=>point.name===train.stops[i].s);
+  const to=path.findIndex((point,j)=>j>from&&point.name===train.stops[i+1].s);
+  assert.ok(from>=0&&to>from,train.no);
+  assert.ok(path.slice(from,to+1).some(({coord,unconfirmedEdge})=>
+   coord.lon>127.494&&coord.lon<127.497&&coord.lat>34.948&&unconfirmedEdge),train.no);
+ }
+ assert.equal(directions.size,2);
+});
