@@ -23,8 +23,9 @@ export function operationSnapshot(model,train,query,now=new Date()){
     pair=model.data.delayPair?.(train,timedIndex)||{arr:delta,dep:delta};
    }catch{error='운행 지연 정보를 읽지 못했습니다.';}
   }
-  return {...s,coord:model.data.coordinate?.(s.geoKey||s.s),
-   stop:(s.arrival!==null||s.departure!==null)&&!model.data.isPass?.(train,s.s)&&stopping.has(s.s),
+  const stop=(s.arrival!==null||s.departure!==null)&&!model.data.isPass?.(train,s.s)&&stopping.has(s.s);
+  return {...s,coord:model.data.coordinate?.(s.geoKey||s.s),stop,
+   platform:stop?model.data.platform?.(train.no,s.s):null,
    plannedArrival:s.arrival===null?null:base+s.arrival*60000,
    plannedDeparture:s.departure===null?null:base+s.departure*60000,
    arrTime:s.arrival===null?null:base+(s.arrival+pair.arr)*60000,

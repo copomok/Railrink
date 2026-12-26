@@ -1,4 +1,4 @@
-import {jeollaGuiApproach,railLayers,suncheonByeollyangPath,suncheonNamgwangyangPath,suncheonDisplayTracks} from './rail-infrastructure.js';
+import {suwonThroughTrack,seoulCityHighSpeedPath,stationTrackLimit,stationTrackProjection,jeollaGuiApproach,railLayers,suncheonByeollyangPath,suncheonNamgwangyangPath,suncheonDisplayTracks} from './rail-infrastructure.js';
 import {addDays,kstDate} from './model.js';
 import {operationPosition,operationSnapshot} from './operations.js';
 import {railServiceDate} from './railway-time.js';
@@ -65,7 +65,7 @@ export function buildRailNetwork(model){
  const stations=new Map(),edges=new Map(),lineCounts=new Map(),mainline=model.data.mainlineMap;
  const ensure=(name,coord,record={})=>{
   name=cleanName(name);if(!name||!validCoord(coord))return null;let station=stations.get(name);
-  if(!station){station={name,id:record.id||'',sourceId:record.sourceId||'',coord:{lat:+coord.lat,lon:+coord.lon},lines:new Set(),grades:new Set(),services:0,stopping:false,mapOnly:record.mapOnly!==false,mainline:Boolean(record.mainline)};stations.set(name,station);}
+  if(!station){station={name,id:record.id||'',sourceId:record.sourceId||'',coord:{lat:+coord.lat,lon:+coord.lon},lines:new Set(),grades:new Set(),platformNumbers:new Set(),services:0,stopping:false,mapOnly:record.mapOnly!==false,mainline:Boolean(record.mainline)};stations.set(name,station);}
   if(record.mapOnly===false)station.mapOnly=false;if(record.mainline)station.mainline=true;return station;
  };
  if(mainline?.routes?.length){
@@ -81,7 +81,7 @@ export function buildRailNetwork(model){
  for(const train of model.trains||[]){
   const line=String(train.line||'노선 미분류'),grade=String(train.grade||'열차');lineCounts.set(line,(lineCounts.get(line)||0)+1);let previous=null;
   for(const raw of train.stops||[]){const coord=model.data.coordinate?.(raw.geoKey||raw.s),station=stationFor(provisional,raw.geoKey||raw.s,coord)||stationFor(provisional,raw.s,coord)||(mainline?null:ensure(raw.s,coord,{mapOnly:false}));if(!station)continue;
-   station.lines.add(line);station.grades.add(grade);station.mapOnly=false;if((raw.arr||raw.dep)&&!model.data.isPass?.(train,raw.s)){station.services++;station.stopping=true;}
+   station.lines.add(line);station.grades.add(grade);station.mapOnly=false;if((raw.arr||raw.dep)&&!model.data.isPass?.(train,raw.s)){station.services++;station.stopping=true;const platform=model.data.platform?.(train.no,raw.s);if(platform!=null)station.platformNumbers.add(String(platform));}
    if(!mainline&&previous&&previous!==station){const key=edgeKey(previous.name,station.name);let edge=edges.get(key);if(!edge){edge={a:previous,b:station,lines:new Set(),grades:new Set(),services:0,geometry:[previous.coord,station.coord]};edges.set(key,edge);}edge.lines.add(line);edge.grades.add(grade);edge.services++;}previous=station;
   }
  }
@@ -180,7 +180,7 @@ function resolveStationRoute(model,start,end,line,grade){
   return {parts:parts.map(part=>part.map(([lon,lat])=>({lon,lat}))),preserveEndpoints:true,allowPositionOnEitherSide:partial.allowPositionOnEitherSide===true};
  }
  const variants=[...(model.data.mainlineMap?.routeVariants||[]).filter(item=>item.grade===grade||(!item.grade&&wanted.has(item.line))),...(model.data.mainlineMap?.passThroughVariants||[]).filter(item=>item.grades?.includes(grade))].filter(item=>((cleanName(item.from)===start.name&&cleanName(item.to)===end.name)||(cleanName(item.from)===end.name&&cleanName(item.to)===start.name)));
- if(variants.length){const unique=[...new Map(variants.map(item=>[JSON.stringify(item.geometry),item])).values()];if(unique.length!==1)return null;const item=unique[0],forward=cleanName(item.from)===start.name,geometry=(forward?item.geometry:[...item.geometry].reverse()).map(([lon,lat])=>({lat:+lat,lon:+lon}));return {geometry,line:item.line||item.grade||item.grades?.join('·')||line,confirmed:true,preserveEndpoints:item.preserveEndpoints,signature:`variant:${item.sourceVersion}:${item.id||item.lineEntityIds?.join(',')||''}`};}
+ if(variants.length){const unique=[...new Map(variants.map(item=>[JSON.stringify(item.geometry),item])).values()];if(unique.length!==1)return null;const item=unique[0],forward=cleanName(item.from)===start.name,raw=seoulCityHighSpeedPath(model.data.latestMap,item,forward)||item.geometry,geometry=(forward?raw:[...raw].reverse()).map(([lon,lat])=>({lat:+lat,lon:+lon}));return {geometry,line:item.line||item.grade||item.grades?.join('·')||line,confirmed:true,preserveEndpoints:item.preserveEndpoints,signature:`variant:${item.sourceVersion}:${item.id||item.lineEntityIds?.join(',')||''}`};}
  const candidates=[];
  for(const route of model.data.mainlineMap?.routes||[]){const names=route.stations.map(station=>cleanName(station.name)),starts=names.flatMap((name,index)=>name===start.name?[index]:[]),ends=names.flatMap((name,index)=>name===end.name?[index]:[]);for(const a of starts)for(const b of ends){if(a===b)continue;const low=Math.min(a,b),high=Math.max(a,b),kinds=route.representativeKinds||[],raw=route.segments.slice(low,high).map((segment,index)=>route.routeSegments?.[low+index]||segment||(kinds[low+index]==='representative'?route.displaySegments?.[low+index]:null));if(raw.length!==high-low||raw.some(segment=>!segment||segment.length<2))continue;const representative=kinds.slice(low,high).some(kind=>kind==='representative')||route.segments.slice(low,high).some((segment,index)=>!segment&&!route.routeSegments?.[low+index]),confirmed=kinds.slice(low,high).some(kind=>kind==='route-confirmed');let segments=raw.map((segment,index)=>kinds[low+index]==='representative'?representativeGeometry(segment):segment.map(([lon,lat])=>({lat:+lat,lon:+lon})));if(a>b)segments=segments.reverse().map(segment=>[...segment].reverse());const preserveEndpoints=route.segmentVerification?.slice(low,high).some(item=>item?.preserveEndpoints);let geometry=[];for(const segment of segments){if(geometry.length&&(geometry.at(-1).lon!==segment[0].lon||geometry.at(-1).lat!==segment[0].lat)){if(preserveEndpoints||!representative&&!confirmed){geometry=[];break;}segment[0]=geometry.at(-1);}geometry.push(...(geometry.length?segment.slice(1):segment));}if(geometry.length>1)candidates.push({geometry,line:route.line,span:high-low,representative,confirmed,preserveEndpoints,signature:confirmed?`route-confirmed:${route.id}:${low}:${high}`:representative?`representative:${JSON.stringify(geometry)}`:JSON.stringify((a>b?[...route.segmentSources.slice(low,high)].reverse():route.segmentSources.slice(low,high)))});}}
  const confirmed=candidates.filter(candidate=>candidate.confirmed&&!candidate.representative),basis=confirmed.length?confirmed:candidates,preferred=basis.filter(candidate=>wanted.has(candidate.line)),matching=preferred.length?preferred:basis,minSpan=Math.min(...matching.map(candidate=>candidate.span)),pool=matching.filter(candidate=>candidate.span===minSpan),unique=[...new Map(pool.map(candidate=>[JSON.stringify(candidate.geometry),candidate])).values()];if(unique.length===1)return unique[0];if(candidates.length)return null;return graphStationRoute(model,start,end,wanted);
@@ -253,6 +253,62 @@ function supportedSourceEdge(source,a,b){
 
 // When a representative path goes out and back through the same throat,
 // remove the detour only if the bypass is itself a supported source edge.
+function alignSuwonThroughTrack(model,train,path){
+ const i=path.findIndex(point=>point.stop&&point.name==='수원');
+ if(i<1||i>=path.length-1)return;
+ const north=path.slice(0,i).findLast(point=>point.name)?.name;
+ const south=path.slice(i+1).find(point=>point.name)?.name;
+ if(edgeKey(north,south)!==edgeKey('남안양','오산'))return;
+ const southbound=north==='남안양',direction=southbound?-1:1;
+ const track=suwonThroughTrack(model.data.latestMap,model.data.platform?.(train.no,'수원'),southbound);
+ if(!track)return;
+ const points=track.points.map(([lon,lat])=>({lon,lat}));
+ const first=path.findLastIndex((point,j)=>j>0&&j<i&&!point.name&&distanceKm(point.coord,points[0])<.16&&
+  direction*(points[0].lat-path[j-1].coord.lat)>=0);
+ const last=path.findIndex((point,j)=>j>i&&j+1<path.length&&!point.name&&distanceKm(point.coord,points.at(-1))<.16&&
+  direction*(path[j+1].coord.lat-points.at(-1).lat)>=0);
+ if(first<0||last<0)return;
+ const stop=path[i],replaced=points.map((coord,index)=>index===track.stop?{...stop,coord,fixedAnchor:true}:{coord,name:'',stop:false});
+ path.splice(first,last-first+1,...replaced);
+}
+
+function alignStationStops(network,path,source){
+ for(const [i,point] of path.entries()){
+  if(!point.stop||point.fixedAnchor)continue;
+  const station=network.stationByName.get(point.name);
+  if(!station)continue;
+  const raw=station.coord,limit=stationTrackLimit(point.name,station.platformNumbers.size);
+  if(!limit)continue;
+  const before=path[i-1]?.coord,after=path[i+1]?.coord;
+  const backedBefore=before&&supportedSourceEdge(source,before,point.coord);
+  const backedAfter=after&&supportedSourceEdge(source,point.coord,after);
+  if(backedBefore||backedAfter)continue;
+  const project=(a,b)=>stationTrackProjection([raw.lon,raw.lat],[a.lon,a.lat],[b.lon,b.lat],limit);
+  let anchor;
+  if(before&&after){
+   if(supportedSourceEdge(source,before,after))anchor=project(before,after);
+  }else{
+   const end=before||after,along=path[before?i-2:i+2]?.coord;
+   if(!end||!along||!supportedSourceEdge(source,end,along))continue;
+   const candidates=(source.neighbors.get(coordKey(end))||[]).filter(candidate=>{
+    const distance=distanceKm(end,candidate);
+    return distance>0&&distanceKm(candidate,along)**2>
+     distance**2+distanceKm(end,along)**2;
+   }).map(candidate=>project(end,candidate)).filter(Boolean).sort((a,b)=>a.distance-b.distance);
+   if(candidates[0]&&(!candidates[1]||distanceKm(
+    {lon:candidates[0].point[0],lat:candidates[0].point[1]},
+    {lon:candidates[1].point[0],lat:candidates[1].point[1]})<.003))anchor=candidates[0];
+  }
+  if(anchor){
+   const [lon,lat]=anchor.point;
+   point.coord={lon,lat};
+   point.fixedAnchor=true;
+   delete point.unconfirmedEdge;
+   if(after)delete path[i+1].unconfirmedEdge;
+  }
+ }
+}
+
 function removeUnsupportedTurns(path,source){
  for(let i=1;i<path.length-1;i++){
   const a=path[i-1],b=path[i],c=path[i+1];
@@ -423,6 +479,10 @@ function buildTrainTrackRoute(model,train,display){
  }
  finish();
 
+ if(display&&network.source.exactTrackGeometry)for(const path of paths){
+  alignSuwonThroughTrack(model,train,path);
+  alignStationStops(network,path,sourceEdges(network));
+ }
  const smoothedPaths=paths.map(smoothStationApproaches);
  if(network.source.exactTrackGeometry){
   const source=sourceEdges(network);

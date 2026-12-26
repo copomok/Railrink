@@ -492,3 +492,31 @@ test('Jeolla trains use both Gui bends and pass through Unam without doubling ba
  }
  assert.equal(directions.size,2);
 });
+
+test('Seoul high-speed services follow the bypass and keep their assigned platforms',()=>{
+ const modelTrains=['1','2','501','502'].map(no=>model.trains.find(train=>String(train.no)===no));
+ for(const train of modelTrains){
+  const route=trainDisplayRoute(model,train),path=route.paths[0];
+  const a=path.findIndex(p=>p.name==='서울'),b=path.findIndex(p=>p.name==='병목안');
+  assert.ok(a>=0&&b>=0,train.no);
+  const city=path.slice(Math.min(a,b),Math.max(a,b)+1);
+  assert.ok(city.some(({coord})=>coord.lon===126.964471||coord.lon===126.964514),train.no);
+  assert.ok(!city.some(({coord,name})=>name==='한강로'||coord.lon===126.964628&&coord.lat===37.529971),train.no);
+  const date='2026-11-03',query=trainRunQuery(model,train,date);
+  const snapshot=operationSnapshot(model,train,query,new Date(date+'T12:00:00+09:00'));
+  assert.equal(snapshot.nodes.find(node=>node.s==='서울').platform,model.data.platform(train.no,'서울'));
+ }
+});
+
+test('Suwon through trains use distinct track anchors for the recorded platform pair',()=>{
+ const anchors=['1001','1002'].map((no,index)=>{
+  const train=model.trains.find(item=>String(item.no)===no);
+  assert.equal(model.data.platform(train.no,'수원'),index+2);
+  const path=trainDisplayRoute(model,train).paths[0];
+  const at=path.findIndex(point=>point.name==='수원');
+  assert.ok(at>0&&path[at].fixedAnchor);
+  assert.ok(!path[at].unconfirmedEdge&&!path[at+1].unconfirmedEdge);
+  return path[at].coord;
+ });
+ assert.ok(anchors[0].lon<anchors[1].lon);
+});

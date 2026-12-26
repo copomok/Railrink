@@ -55,10 +55,11 @@ export function updateTrainMapCard(card,position,phase,esc){
  }
  const {index,from,next,progress,eta,arrival,state,coord}=position;
  const delay=next.arrivalDelay||0;
- const key=[index,state,eta,arrival,delay,Boolean(coord),coord?.estimated].join('/');
+ const platform=state==='정차 중'?from.platform:next.platform;
+ const key=[index,state,eta,arrival,delay,Boolean(coord),coord?.estimated,platform].join('/');
  if(card.dataset.status!==key){
   card.dataset.status=key;
-  status.innerHTML=`<strong>${esc(next.s)}까지 <em>${eta}분</em></strong><div><b>${state}</b> · ${clockAt(arrival)} 도착${delay>0?` · ${delay}분 지연`:''}${coord?.estimated?' · 추정 선형':coord?'':' · 위치 데이터 없음'}</div>`;
+  status.innerHTML=`<strong>${esc(next.s)}까지 <em>${eta}분</em></strong><div><b>${state}</b> · ${clockAt(arrival)} 도착${delay>0?` · ${delay}분 지연`:''}${platform!=null?` · ${esc(platform)}번 승강장`:''}${coord?.estimated?' · 추정 선형':coord?'':' · 위치 데이터 없음'}</div>`;
  }
  const segment=window.firstElementChild,ends=segment.querySelector('.trainEnds');
  if(segment.dataset.index!==String(index)){

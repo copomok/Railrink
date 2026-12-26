@@ -167,3 +167,53 @@ export function jeollaGuiApproach(latest,southbound,betweenJeonjuAndUnam){
  const imsil=stopOnEdge(127.27532,running[11],running[12]);
  return [unam,...running.slice(8,12),imsil];
 }
+
+// Maximum local displacement in metres for the large complexes investigated
+// against the save. These limits never identify a rail by platform number.
+const stationTrackLimits=Object.freeze({
+ 서울:420,수원:320,한강로:420,광주:420,목포:460,대전:410,부산:450,천안:390,구미:330,서대전:370
+});
+
+export const stationTrackLimit=(name,platformCount=0)=>stationTrackLimits[name]||(platformCount>=8?280:0);
+
+export function stationTrackProjection(origin,a,b,limit){
+ const y=lat=>Math.asinh(Math.tan(lat*Math.PI/180))*180/Math.PI;
+ const ay=y(a[1]),dy=y(b[1])-ay,dx=b[0]-a[0];
+ const length=dx**2+dy**2;
+ if(!length)return null;
+ const t=((origin[0]-a[0])*dx+(y(origin[1])-ay)*dy)/length;
+ if(t<0||t>1)return null;
+ const lon=a[0]+t*dx,lat=Math.atan(Math.sinh((ay+t*dy)*Math.PI/180))*180/Math.PI;
+ const distance=111195*Math.hypot((origin[0]-lon)*Math.cos(origin[1]*Math.PI/180),origin[1]-lat);
+ return distance<=limit?{point:[lon,lat],distance}:null;
+}
+
+export function seoulCityHighSpeedPath(latest,variant,southbound){
+ if(latest?.source?.sha256!==suncheonSave||variant.id!=='seoul-byeongmokan-city-hsr-via-hangangro-pass')return null;
+ const track=latest.tracks[southbound?3540:3541],railEnd=southbound?32:24;
+ const join=variant.geometry.findIndex(point=>point.join()==='126.885062,37.470298');
+ if(join<0||track?.[2]?.join()!==(southbound?'126.885062,37.470298':'126.885114,37.470279')||
+    track[railEnd]?.join()!==(southbound?'126.970574,37.554012':'126.970831,37.556999'))return null;
+ const raw=track.slice(2,railEnd+1).reverse();
+ if(!southbound){
+  const anchor=stationTrackProjection(variant.geometry[0],raw[0],raw[1],stationTrackLimits.서울);
+  if(anchor)raw[0]=anchor.point;
+ }
+ return [...raw,...variant.geometry.slice(join+1)];
+}
+
+// The two through tracks at Suwon are present in the save. Match direction
+// using the recorded 2/3 pair while keeping the local tie-ins estimated.
+export function suwonThroughTrack(latest,platform,southbound){
+ if(latest?.source?.sha256!==suncheonSave||String(platform)!==(southbound?'2':'3'))return null;
+ const raw=latest.tracks[southbound?1531:12];
+ if(raw?.[southbound?58:23]?.join()!==(southbound?'127.000019,37.265632':'127.000313,37.265744'))return null;
+ const lane=southbound?raw.slice(54,62).reverse():raw.slice(19,26);
+ const points=lane.filter((p,i)=>!i||p.join()!==lane[i-1].join());
+ const i=points.findIndex((p,i)=>i&&Math.max(p[1],points[i-1][1])>=37.266938&&
+  Math.min(p[1],points[i-1][1])<=37.266938);
+ if(i<1)return null;
+ const anchor=stationTrackProjection([127.000173,37.266938],points[i-1],points[i],stationTrackLimit('수원'));
+ if(!anchor)return null;
+ return {points:[...points.slice(0,i),anchor.point,...points.slice(i)],stop:i};
+}
