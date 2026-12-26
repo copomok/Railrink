@@ -109,6 +109,13 @@ test('both apps consume the original files and one shared railway domain',()=>{
   assert.ok(Math.abs(highSpeedAnchor.lon-127.4341)<.00001);
   assert.deepEqual(conventionalAnchor,{lon:127.43335,lat:36.333897});
   assert.equal(daejeonAnchor('1198'),null,'Daejeon approaches on separate tracks have no common stop coordinate');
+  for(const no of ['481','482']){
+   const train=model.trains.find(item=>String(item.no)===no),route=trainTrackRoute(model,train);
+   const sejong=route.paths.flat().filter(point=>point.name==='세종');
+   assert.equal(sejong.length,1,no);
+   assert.deepEqual(sejong[0].coord,{lon:127.26234,lat:36.508542},no);
+   assert.ok(!sejong[0].unconfirmedEdge,no);
+  }
   const busanExpress=model.trains.find(train=>['KTX','KTX-산천','SRT'].some(grade=>String(train.grade).startsWith(grade))&&train.stops.some((stop,index)=>stop.s==='청도'&&train.stops[index+1]?.s==='부산'));assert.ok(busanExpress,'청도-부산 고속열차가 필요합니다.');const busanRoute=trainTrackRoute(model,busanExpress),points=busanRoute.paths[0],cheongdo=points.findIndex(point=>point.name==='청도'),busan=points.findIndex((point,index)=>index>cheongdo&&point.name==='부산'),highSpeed=points.slice(cheongdo,busan+1).map(point=>point.coord);assert.ok(highSpeed.some(point=>Math.abs(point.lon-129.006082)<1e-6&&Math.abs(point.lat-35.395952)<1e-6));assert.ok(!highSpeed.some(point=>point.lon<128.85&&point.lat>35.47&&point.lat<35.53),'청도-부산 고속열차가 밀양 정차축을 사용합니다.');
   const routePoints=no=>trainTrackRoute(model,model.trains.find(train=>String(train.no)===no)).paths.flat().map(point=>point.coord),has=(points,lon,lat)=>points.some(point=>Math.abs(point.lon-lon)<1e-6&&Math.abs(point.lat-lat)<1e-6);
   const gangneung=routePoints('1234');assert.ok(has(gangneung,128.885778,37.739533));assert.ok(!has(gangneung,128.894021,37.758135));
@@ -340,11 +347,14 @@ test('known junction gaps get display connectors without joining motion paths',(
  const east=route.junctions.find(gap=>gap.name==='세종–서대전 접속부');
  assert.ok(east);
  assert.equal(east.verified,false);
- const station=route.junctions.find(gap=>gap.name==='서대전');
- assert.ok(station);
- assert.equal(station.verified,true);
- assert.deepEqual(station.anchors.slice(1,3).map(({lon,lat})=>[lon,lat]),
+ const stationArrival=route.paths.find(path=>path.at(-1).name==='서대전');
+ const arrival=stationArrival.at(-1).coord,previous=stationArrival.at(-2).coord;
+ const departure=route.paths.find(path=>path[0].name==='서대전')[0].coord;
+ assert.deepEqual([arrival,departure].map(({lon,lat})=>[lon,lat]),
   Array.from(context.RailData.latestMap.tracks[4243],point=>Array.from(point)).reverse());
+ assert.ok((arrival.lat-previous.lat)*(departure.lat-arrival.lat)<0,
+  'the source connector heads back toward the arrival approach');
+ assert.equal(route.junctions.some(gap=>gap.name==='서대전'),false);
  assert.ok(route.paths.some(path=>path.at(-1).coord.lon===east.anchors[1].lon));
  assert.ok(route.paths.some(path=>path[0].coord.lon===east.anchors[2].lon));
 });

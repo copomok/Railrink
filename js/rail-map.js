@@ -277,16 +277,23 @@ function buildTrainTrackRoute(model,train){
    const flexible=sameStop&&!keepEndpoint&&!route.preserveEndpoints;
    const sameCoord=last?.coord.lon===first.coord.lon&&last?.coord.lat===first.coord.lat;
    if(last&&(partIndex>0||!sameCoord)){
-    const join=flexible
-     ?stationApproachJoin(current,points):null;
-    if(join){
+    const source=sameStop?sourceEdges(network):null;
+    const join=sameStop?stationApproachJoin(current,points):null;
+    // A pinned endpoint can be moved only to remove an unsupported spur
+    // attached to the very same running-track vertex on both approaches.
+    const pinnedSpur=join&&network.source.exactTrackGeometry&&(
+     join.i===current.length-2&&join.j===0&&!supportedSourceEdge(source,current[join.i].coord,last.coord)||
+     join.i===current.length-1&&join.j===1&&!supportedSourceEdge(source,first.coord,points[join.j].coord)
+    )&&supportedSourceEdge(source,current[join.i-1].coord,current[join.i].coord)&&
+     supportedSourceEdge(source,points[join.j].coord,points[join.j+1].coord);
+    if(join&&(flexible||pinnedSpur)){
      const anchor=points[join.j];
      points.splice(0,join.j+1);
      current.splice(join.i,current.length-join.i,{...last,coord:anchor.coord,fixedAnchor:true});
      current.push(...points);
+     keepEndpoint=Boolean(route.preserveEndpoints);
      continue;
     }
-    const source=flexible?sourceEdges(network):null;
     const incomingBacked=source&&current.length>1&&supportedSourceEdge(source,current.at(-2).coord,last.coord);
     const outgoingBacked=source&&points.length>1&&supportedSourceEdge(source,first.coord,points[1].coord);
     if(flexible&&(!incomingBacked||!outgoingBacked)){
@@ -296,7 +303,7 @@ function buildTrainTrackRoute(model,train){
      if(!incomingBacked&&outgoingBacked)last.coord=first.coord;
     }else {
      if(partIndex===0)missingSegments++;
-     if(!sameCoord&&current.length>1&&points.length>1&&(partIndex>0||supportedSourceEdge(sourceEdges(network),last.coord,first.coord))&&distanceKm(last.coord,first.coord)<=.4){
+     if(!sameCoord&&current.length>1&&points.length>1&&partIndex>0&&distanceKm(last.coord,first.coord)<=.4){
       const anchors=[current.at(-2).coord,last.coord,first.coord,points[1].coord];
       // An overlap is already drawn by one approach. No second stroke is needed.
       if(coordKey(anchors[0])!==coordKey(anchors[2])&&coordKey(anchors[1])!==coordKey(anchors[3])){
