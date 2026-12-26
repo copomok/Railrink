@@ -472,3 +472,23 @@ test('Gyeongjeon through trains cross Suncheon station once on the direct approa
  }
  assert.equal(directions.size,2);
 });
+
+test('Jeolla trains use both Gui bends and pass through Unam without doubling back',()=>{
+ const directions=new Set();
+ for(const train of model.trains){
+  const i=train.stops.findIndex(({s},index)=>s==='운암'&&
+   [train.stops[index-1]?.s,train.stops[index+1]?.s].sort().join('|')==='임실|전주');
+  if(i<0)continue;
+  const southbound=train.stops[i-1].s==='전주';
+  directions.add(southbound);
+  const path=trainDisplayRoute(model,train).paths[0];
+  const expected=southbound?[[127.120863,35.708806],[127.119593,35.697395]]:
+   [[127.120919,35.708809],[127.119646,35.697406]];
+  for(const [lon,lat] of expected)assert.ok(path.some(({coord})=>coord.lon===lon&&coord.lat===lat),train.no);
+  const unam=path.findIndex(point=>point.name==='운암'),direction=southbound?-1:1;
+  assert.ok(unam>0&&unam<path.length-1,train.no);
+  assert.ok(direction*(path[unam].coord.lat-path[unam-1].coord.lat)>0,train.no);
+  assert.ok(direction*(path[unam+1].coord.lat-path[unam].coord.lat)>0,train.no);
+ }
+ assert.equal(directions.size,2);
+});

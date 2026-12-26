@@ -1,4 +1,4 @@
-import {railLayers,suncheonByeollyangPath,suncheonNamgwangyangPath,suncheonDisplayTracks} from './rail-infrastructure.js';
+import {jeollaGuiApproach,railLayers,suncheonByeollyangPath,suncheonNamgwangyangPath,suncheonDisplayTracks} from './rail-infrastructure.js';
 import {addDays,kstDate} from './model.js';
 import {operationPosition,operationSnapshot} from './operations.js';
 import {railServiceDate} from './railway-time.js';
@@ -133,8 +133,13 @@ function stationRoute(model,from,to,line='',grade=''){
   const latest=model.data.latestMap;
   const suncheon=west?suncheonByeollyangPath(latest):east?suncheonNamgwangyangPath(latest):null;
   const forward=start.name===(west?'별량':'순천');
-  const geometry=suncheon&&(forward?suncheon:[...suncheon].reverse()).map(([lon,lat])=>({lon,lat}));
-  cache.set(key,geometry?{geometry,line:'경전선',representative:west,confirmed:east}:
+  const gui=pair===edgeKey('전주','운암'),imsil=pair===edgeKey('운암','임실');
+  const southbound=gui?start.name==='전주':start.name==='운암';
+  const jeolla=(gui||imsil)&&jeollaGuiApproach(latest,southbound,gui);
+  const raw=suncheon?(forward?suncheon:[...suncheon].reverse()):
+   jeolla&&(southbound?jeolla:[...jeolla].reverse());
+  const geometry=raw&&raw.map(([lon,lat])=>({lon,lat}));
+  cache.set(key,geometry?{geometry,line:jeolla?'전라선':'경전선',representative:west||gui,confirmed:east||imsil}:
    daejeonHighSpeedApproach(model,start,end,resolveStationRoute(model,start,end,line,grade)));
  }
  return cache.get(key);

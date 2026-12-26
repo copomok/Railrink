@@ -139,3 +139,31 @@ export function suncheonByeollyangPath(latest){
  if(track?.[7]?.join()!==start.join()||track[8]?.join()!==end.join())return null;
  return [...track.slice(1,8),...suncheonCurve(start,end),end,station.anchor];
 }
+
+// The saved Jeolla running tracks bend through Gui before the depot spur.
+// Use the right-hand track in each direction and keep the sampled shape
+// through the gaps between the exported polylines north of Gui.
+export function jeollaGuiApproach(latest,southbound,betweenJeonjuAndUnam){
+ if(latest?.source?.sha256!==suncheonSave)return null;
+ const tracks=latest.tracks;
+ const north=tracks[southbound?269:266],middle=tracks[southbound?299:332];
+ const south=tracks[southbound?764:881];
+ const running=southbound?south?.slice(46,59).reverse():south?.slice(1,14);
+ if(!running?.length||running[0].join()!==(southbound?'127.114417,35.747635':'127.114471,35.747629')||
+    !north||!middle)return null;
+ const connector=middle.filter(([,lat])=>lat>35.747635&&lat<35.781291)
+  .sort((a,b)=>b[1]-a[1]);
+ if(connector.length!==2)return null;
+ const stopOnEdge=(lon,[x1,y1],[x2,y2])=>{
+  const mercatorY=lat=>Math.asinh(Math.tan(lat*Math.PI/180));
+  const a=mercatorY(y1),b=mercatorY(y2);
+  return [lon,Math.atan(Math.sinh(a+(b-a)*(lon-x1)/(x2-x1)))*180/Math.PI];
+ };
+ const unam=stopOnEdge(127.163372,running[7],running[8]);
+ if(betweenJeonjuAndUnam){
+  const approach=southbound?north.slice(0,7):north.slice(2,8);
+  return [[127.112484,35.823549],...approach,...connector,...running.slice(0,8),unam];
+ }
+ const imsil=stopOnEdge(127.27532,running[11],running[12]);
+ return [unam,...running.slice(8,12),imsil];
+}
