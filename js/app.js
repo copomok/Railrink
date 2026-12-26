@@ -16,7 +16,7 @@ import {seatsView} from './seats-view.js';
 import {openStationPicker} from './station-picker.js';
 import {previewPass,travelBoard} from './travel-tools.js';
 import {openOperation,operationSnapshot} from './operations.js';
-import {activeTrainMarkers,buildRailNetwork,mountRailMap,trainRunQuery,trainSnapshotAt,trainTrackRoute} from './rail-map.js';
+import {activeTrainMarkers,buildRailNetwork,mountRailMap,trainRunQuery,trainSnapshotAt,trainDisplayRoute} from './rail-map.js';
 import {bindTrainFollow,prepareTrainMotion,trainMotionAt} from './rail-map-motion.js';
 import {mapSettingsView,railMapView,trainMapSheetView,updateTrainMapCard} from './rail-map-view.js';
 import {ticketsView,ticketsCSV} from './tickets.js';
@@ -374,7 +374,7 @@ function railMapPage(){
  const saved=railMapFocus?null:rememberedRailView;
  let selection=null,tracking='off',listHidden=false,listExpanded=false,allMarkers=[],frame=0,timer=0;
  let cancelFollowPress=()=>{},position=null,visibleHeight=host.clientHeight;
- const routeFor=train=>trainTrackRoute(model,train);
+ const routeFor=train=>trainDisplayRoute(model,train);
  const controller=mountRailMap(host,{
   network,center:railMapFocus||saved?.center,zoom:railMapFocus?9:saved?.zoom||6,settings:mapSettings,
   visibleHeight:()=>visibleHeight,
@@ -512,7 +512,8 @@ function railMapPage(){
  function refresh(){
   if(document.hidden)return;
   const now=new Date();
-  allMarkers=activeTrainMarkers(model,now,mapSettings.grades).map(marker=>({...marker,key:model.key(marker.train)}));
+  allMarkers=activeTrainMarkers(model,now,mapSettings.grades,(_model,train,snapshot)=>
+   trainMotionAt(prepareTrainMotion(routeFor(train),snapshot),+now)?.coord).map(marker=>({...marker,key:model.key(marker.train)}));
   if(selection){
    const {train}=selection;
    if(!model.segment(train,selection.query.from,selection.query.to)){

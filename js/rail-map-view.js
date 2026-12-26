@@ -28,7 +28,7 @@ export function trainMapSheetView({selection,markers=[],level='compact',route,es
     </button>
     <button type="button" class="trainClose" aria-label="선택 열차 닫기" data-sheet-close><svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
    </div>
-   <div class="trainProgress" aria-live="polite"><div><b>${initialState}</b></div></div><p class="sr-only">시간표 기준 예상 위치${route?` · ${route.missingSegments}개 구간 확인 불가`:""}</p>
+   <div class="trainProgress" aria-live="polite"><div><b>${initialState}</b></div></div><p class="sr-only">시간표 기준 예상 위치${route?.estimated?" · 일부 경로 추정":""}</p>
    <div class="trainWindow" hidden><div class="trainSegment">
     <div class="trainPin"><small>${esc(train.no)}호</small>
      <svg viewBox="0 0 54 24" width="49" height="22" aria-hidden="true">
@@ -55,10 +55,10 @@ export function updateTrainMapCard(card,position,phase,esc){
  }
  const {index,from,next,progress,eta,arrival,state,coord}=position;
  const delay=next.arrivalDelay||0;
- const key=[index,state,eta,arrival,delay,Boolean(coord)].join('/');
+ const key=[index,state,eta,arrival,delay,Boolean(coord),coord?.estimated].join('/');
  if(card.dataset.status!==key){
   card.dataset.status=key;
-  status.innerHTML=`<strong>${esc(next.s)}까지 <em>${eta}분</em></strong><div><b>${state}</b> · ${clockAt(arrival)} 도착${delay>0?` · ${delay}분 지연`:''}${coord?'':' · 선로 연결 확인 불가'}</div>`;
+  status.innerHTML=`<strong>${esc(next.s)}까지 <em>${eta}분</em></strong><div><b>${state}</b> · ${clockAt(arrival)} 도착${delay>0?` · ${delay}분 지연`:''}${coord?.estimated?' · 추정 선형':coord?'':' · 위치 데이터 없음'}</div>`;
  }
  const segment=window.firstElementChild,ends=segment.querySelector('.trainEnds');
  if(segment.dataset.index!==String(index)){

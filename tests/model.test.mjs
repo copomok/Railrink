@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {runtimeSource,sharedFiles,sourceRoot,tokenSource,ticketExcludedFiles} from '../tools/source.mjs';
 import {createModel,kstDate,addDays,STORE_KEY} from '../js/model.js';
-import {mercatorPoint,buildRailNetwork,snapshotTrackCoordinate,stationTimetable,trainTrackRoute} from '../js/rail-map.js';
+import {mercatorPoint,buildRailNetwork,snapshotTrackCoordinate,stationTimetable,trainDisplayRoute,trainRunQuery,trainTrackRoute} from '../js/rail-map.js';
 import {prepareTrainMotion,trainMotionAt} from '../js/rail-map-motion.js';
 import {operationSnapshot} from '../js/operations.js';
 const memory=new Map();
@@ -390,4 +390,32 @@ test('1137 has one eastbound rail path from Sadeung to its Gohyeon stop',()=>{
  assert.ok(leg.some(point=>point.coord.lon===128.624426));
  assert.ok(leg.slice(1).every((point,index)=>!point.unconfirmedEdge&&point.coord.lon>leg[index].coord.lon));
  assert.ok(leg.at(-1).coord.lon<128.628132);
+});
+
+test('every scheduled train has continuous display motion, including the Jeolla line',()=>{
+ const date='2026-11-03',now=new Date(date+'T12:00:00+09:00');
+ let trains=0,jeolla=0,estimatedJeolla=0;
+ for(const train of model.trains){
+  const query=trainRunQuery(model,train,date);
+  assert.ok(query,train.no);
+  const snapshot=operationSnapshot(model,train,query,now);
+  if(snapshot.trainPhase==='cancelled')continue;
+  const route=trainDisplayRoute(model,train),motion=prepareTrainMotion(route,snapshot);
+  assert.equal(route.paths.length,1,train.no);
+  const onJeolla=train.line.split('·').includes('전라선');
+  trains++;
+  if(onJeolla)jeolla++;
+  for(const [index,leg] of motion.legs.entries()){
+   const from=motion.stops[index],to=motion.stops[index+1];
+   const label=train.no+' '+from.s+'–'+to.s;
+   assert.ok(leg,label);
+   if(onJeolla&&leg.unconfirmed.some(Boolean))estimatedJeolla++;
+   const departure=from.depTime??from.arrTime,arrival=to.arrTime??to.depTime;
+   for(const time of [departure,Math.round((departure+arrival)/2),arrival-1]){
+    const position=trainMotionAt(motion,time)?.coord;
+    assert.ok(Number.isFinite(position?.lon)&&Number.isFinite(position?.lat),label);
+   }
+  }
+ }
+ assert.ok(trains>1800&&jeolla>100&&estimatedJeolla>0);
 });

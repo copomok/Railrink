@@ -46,7 +46,7 @@ with tempfile.TemporaryDirectory(prefix='rail-map-') as directory:
    page.wait_for_selector('#rail-map-canvas .rail-selected-path',timeout=60000);page.wait_for_selector('.trainDetails')
    assert '2038' in page.locator('.trainDetails').get_attribute('aria-label');assert page.url.endswith('#rail-map')
    point_count=page.locator('#rail-map-canvas .rail-selected-path').first.get_attribute('d').count('L')+1;assert point_count>10
-   assert '시간표 기준 예상 위치' in page.locator('#rail-train-sheet').text_content();assert '확인 불가' in page.locator('#rail-train-sheet').text_content()
+   assert '시간표 기준 예상 위치' in page.locator('#rail-train-sheet').text_content();assert '선로 연결 확인 불가' not in page.locator('#rail-train-sheet').text_content()
    page.locator('[data-sheet-close]').click();assert page.locator('.trainCard').count()==0
    page.locator('#rail-map-canvas').evaluate("element=>element.dataset.instance='kept'")
    page.locator('[data-map-mode="all"]').click();assert page.locator('#rail-map-canvas').get_attribute('data-instance')=='kept'
@@ -64,15 +64,14 @@ with tempfile.TemporaryDirectory(prefix='rail-map-') as directory:
    assert canvas_locator.get_attribute('data-zoom')==zoom
    assert canvas_locator.get_attribute('data-center')==center
    for train_number in ['2038','8039','1142','1198','701','1062','8022','1241']:
-    page.locator('[data-map-search-toggle]').click();page.locator('#rail-map-search input').fill(train_number);page.locator('#rail-map-search button[type="submit"]').click();page.wait_for_function("number=>document.querySelector('.trainDetails')?.getAttribute('aria-label').includes(number)",arg=train_number);assert page.locator('#rail-map-canvas .rail-selected-path').count()>0;assert '확인 불가' in page.locator('#rail-train-sheet').text_content()
+    page.locator('[data-map-search-toggle]').click();page.locator('#rail-map-search input').fill(train_number);page.locator('#rail-map-search button[type="submit"]').click();page.wait_for_function("number=>document.querySelector('.trainDetails')?.getAttribute('aria-label').includes(number)",arg=train_number);assert page.locator('#rail-map-canvas .rail-selected-path').count()>0;assert '선로 연결 확인 불가' not in page.locator('#rail-train-sheet').text_content()
    for number in ['1234','5354','1082','1396','1845','630','1311','1312','4401','4402']:
     page.locator('[data-map-search-toggle]').click()
     page.locator('#rail-map-search input').fill(number)
     page.locator('#rail-map-search button[type="submit"]').click()
     page.wait_for_function("number=>document.querySelector('.trainDetails')?.getAttribute('aria-label').includes(number)",arg=number)
     assert '시간표 기준 예상 위치' in page.locator('#rail-train-sheet').text_content()
-    expected_missing='0'
-    assert f'{expected_missing}개 구간 확인 불가' in page.locator('#rail-train-sheet').text_content()
+    assert '선로 연결 확인 불가' not in page.locator('#rail-train-sheet').text_content()
    def map_search(text):
     page.locator('[data-map-search-toggle]').click()
     page.locator('#rail-map-search input').fill(text)
@@ -95,7 +94,7 @@ with tempfile.TemporaryDirectory(prefix='rail-map-') as directory:
    map_search('남악')
    page.wait_for_function("document.querySelector('#rail-map-canvas').dataset.zoom==='10.000'")
    page.wait_for_function("center=>document.querySelector('#rail-map-canvas').dataset.center===center",arg=center)
-   assert station_centers()==centers
+   assert set(station_centers())==set(centers)
    for name in centers:
     assert page.locator(f'[data-map-station="{name}"]').count()==1
     assert page.locator(f'[data-map-station="{name}"].rail-route-stop').count()==1
@@ -107,6 +106,17 @@ with tempfile.TemporaryDirectory(prefix='rail-map-') as directory:
     page.locator(f'[data-map-station="{station}"]').wait_for()
     assert page.locator('.rail-selected-path').get_attribute('d') == page.locator('.rail-selected-outline').get_attribute('d')
     page.screenshot(path=str(out/artifact))
+   page.clock.set_system_time(datetime.datetime(2026,11,3,10,22,tzinfo=datetime.timezone.utc))
+   map_search('1166')
+   map_search('순천')
+   page.locator('.rail-train-marker.selected').wait_for()
+   assert '구례까지' in page.locator('.trainProgress').inner_text()
+   before=page.locator('.rail-train-marker.selected').get_attribute('transform')
+   page.clock.fast_forward(30000)
+   page.wait_for_function("before=>document.querySelector('.rail-train-marker.selected')?.getAttribute('transform')!==before",arg=before)
+   assert page.locator('.rail-train-marker.selected').count()==1
+   assert page.locator('[data-sheet-action=current]').is_enabled()
+   page.screenshot(path=str(out/'07-jeolla-continuous-motion.png'))
    while page.locator('#rail-train-sheet').get_attribute('data-level')!='compact':page.locator('[data-sheet-level]').click()
    page.screenshot(path=str(out/'01-fullscreen-train-map.png'),full_page=False)
    page.locator('.rail-live-header a[href="#settings-map"]').click();page.wait_for_selector('#settings-map-form');page.locator('[name="background"]').uncheck(force=True);page.locator('#settings-map-form [type="submit"]').click()

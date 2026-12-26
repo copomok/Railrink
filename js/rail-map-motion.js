@@ -38,7 +38,7 @@ export function prepareTrainMotion(route,snapshot){
  });
  const legs=stops.slice(1).map((next,index)=>{
   const from=anchors[index]?.outgoing,to=anchors[index+1]?.incoming;
-  if(!from||!to||[stops[index],next].some(stop=>route.incompleteStations?.includes(stationName(stop.s))))return null;
+  if(!from||!to||!route.allowEstimatedMotion&&[stops[index],next].some(stop=>route.incompleteStations?.includes(stationName(stop.s))))return null;
   const vertices=[];
   for(let path=from.path;path<=to.path;path++){
    const section=route.paths[path].slice(path===from.path?from.point:0,path===to.path?to.point+1:undefined);
@@ -53,7 +53,7 @@ export function prepareTrainMotion(route,snapshot){
   const projected=points.map(point=>mercatorPoint(point,0));
   const lengths=[0];
   for(let i=1;i<points.length;i++)lengths.push(lengths.at(-1)+distance(points[i-1],points[i]));
-  return points.length>1&&lengths.at(-1)>0?{points,projected,lengths,unconfirmed}:null;
+  return points.length>1&&(route.allowEstimatedMotion||lengths.at(-1)>0)?{points,projected,lengths,unconfirmed,allowEstimated:route.allowEstimatedMotion}:null;
  });
  const disconnectedStops=anchors.map(anchor=>{
   if(!anchor||anchor.incoming.path===anchor.outgoing.path)return false;
@@ -85,7 +85,7 @@ export function trainMotionAt(motion,time,phase='running'){
   const p=leg.projected[lo],q=leg.projected[hi];
   const position=fraction===0?leg.points[lo]:fraction===1?leg.points[hi]:
    mercatorCoordinate({x:p.x+(q.x-p.x)*fraction,y:p.y+(q.y-p.y)*fraction},0);
-  if(!leg.unconfirmed[hi])coord={...position,
+  if(leg.allowEstimated||!leg.unconfirmed[hi])coord={...position,estimated:Boolean(leg.unconfirmed[hi]),
    heading:Math.atan2(q.y-p.y,q.x-p.x)*180/Math.PI};
  }
  return {index,from,next,progress,coord,eta:Math.max(0,Math.ceil((end-time)/60000)),arrival:end,
