@@ -1,4 +1,4 @@
-import {railLayers,suncheonByeollyangPath,suncheonDisplayTracks} from './rail-infrastructure.js';
+import {railLayers,suncheonByeollyangPath,suncheonNamgwangyangPath,suncheonDisplayTracks} from './rail-infrastructure.js';
 import {addDays,kstDate} from './model.js';
 import {operationPosition,operationSnapshot} from './operations.js';
 import {railServiceDate} from './railway-time.js';
@@ -128,9 +128,13 @@ function stationRoute(model,from,to,line='',grade=''){
  if(!cache){cache=new Map();stationRouteCache.set(model,cache);}
  const key=JSON.stringify([start.name,end.name,line,grade]);
  if(!cache.has(key)){
-  const suncheon=edgeKey(start.name,end.name)===edgeKey('순천','별량')&&suncheonByeollyangPath(model.data.latestMap);
-  const geometry=suncheon&&(start.name==='별량'?suncheon:[...suncheon].reverse()).map(([lon,lat])=>({lon,lat}));
-  cache.set(key,geometry?{geometry,line:'경전선',representative:true}:
+  const pair=edgeKey(start.name,end.name);
+  const west=pair===edgeKey('순천','별량'),east=pair===edgeKey('순천','남광양');
+  const latest=model.data.latestMap;
+  const suncheon=west?suncheonByeollyangPath(latest):east?suncheonNamgwangyangPath(latest):null;
+  const forward=start.name===(west?'별량':'순천');
+  const geometry=suncheon&&(forward?suncheon:[...suncheon].reverse()).map(([lon,lat])=>({lon,lat}));
+  cache.set(key,geometry?{geometry,line:'경전선',representative:west,confirmed:east}:
    daejeonHighSpeedApproach(model,start,end,resolveStationRoute(model,start,end,line,grade)));
  }
  return cache.get(key);

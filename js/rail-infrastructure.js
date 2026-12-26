@@ -117,13 +117,25 @@ export function suncheonDisplayTracks(paths,sourceVersion){
  });
 }
 
-export function suncheonByeollyangPath(latest){
+function suncheonStationApproach(latest){
  if(latest?.source?.sha256!==suncheonSave)return null;
- const [start,end]=suncheonApproaches[0];
- const track=latest.tracks[744],stationTrack=latest.tracks[747];
- if(track?.[7]?.join()!==start.join()||track[8]?.join()!==end.join()||
-    stationTrack?.[1]?.join()!==end.join()||stationTrack[2]?.join()!=='127.504943,34.945207')return null;
- const lon=127.50224,[nextLon,nextLat]=stationTrack[2];
- const lat=end[1]+(nextLat-end[1])*(lon-end[0])/(nextLon-end[0]);
- return [...track.slice(1,8),...suncheonCurve(start,end),end,[lon,lat]];
+ const east=latest.tracks[752],west=latest.tracks[751],first=east?.[0],next=west?.[2];
+ const terminal=east?.findIndex(point=>point.join()==='127.699278,34.92906');
+ if(first?.join()!=='127.504047,34.945867'||next?.join()!=='127.499459,34.947969'||
+    west[0]?.join()!==first.join()||!(terminal>0))return null;
+ const lon=127.50224;
+ return {anchor:[lon,first[1]+(next[1]-first[1])*(lon-first[0])/(next[0]-first[0])],east:east.slice(0,terminal+1)};
+}
+
+export function suncheonNamgwangyangPath(latest){
+ const station=suncheonStationApproach(latest);
+ return station?[station.anchor,...station.east]:null;
+}
+
+export function suncheonByeollyangPath(latest){
+ const station=suncheonStationApproach(latest);
+ if(!station)return null;
+ const [start,end]=suncheonApproaches[0],track=latest.tracks[744];
+ if(track?.[7]?.join()!==start.join()||track[8]?.join()!==end.join())return null;
+ return [...track.slice(1,8),...suncheonCurve(start,end),end,station.anchor];
 }

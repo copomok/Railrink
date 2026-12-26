@@ -451,3 +451,24 @@ test('Suncheon–Byeollyang trains and the base map share the corrected west app
  }
  assert.equal(directions.size,2);
 });
+
+test('Gyeongjeon through trains cross Suncheon station once on the direct approaches',()=>{
+ const directions=new Set();
+ for(const train of model.trains){
+  const i=train.stops.findIndex(({s},index)=>
+   s==='순천'&&[train.stops[index-1]?.s,train.stops[index+1]?.s].sort().join('|')==='남광양|별량');
+  if(i<0)continue;
+  const eastbound=train.stops[i-1].s==='별량',direction=eastbound?1:-1;
+  directions.add(direction);
+  const route=trainDisplayRoute(model,train);
+  assert.equal(route.paths.length,1,train.no);
+  const path=route.paths[0],station=path.findIndex(point=>point.name==='순천');
+  assert.ok(station>=0,train.no);
+  const local=path.filter(({coord})=>coord.lon>=127.485&&coord.lon<=127.516&&coord.lat<34.96);
+  assert.ok(local.length>12,train.no);
+  assert.ok(local.some(({coord})=>coord.lon>127.504&&coord.lat<34.946),train.no);
+  assert.ok(local.every(({coord},index)=>index===0||
+   direction*(coord.lon-local[index-1].coord.lon)>=0),train.no);
+ }
+ assert.equal(directions.size,2);
+});
