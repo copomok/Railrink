@@ -3,7 +3,7 @@ import {operationPosition,operationSnapshot} from './operations.js';
 import {railServiceDate} from './railway-time.js';
 import {clippedRailPath,estimatedBaseJunctions,junctionCommand,junctionSourceVersion,selectedRoutePath} from './rail-junctions.js';
 
-const networkCache=new WeakMap(),routingGraphCache=new WeakMap(),stationRouteCache=new WeakMap(),sourceEdgeCache=new WeakMap();
+const networkCache=new WeakMap(),routingGraphCache=new WeakMap(),stationRouteCache=new WeakMap(),sourceEdgeCache=new WeakMap(),trainRouteCache=new WeakMap();
 const validCoord=value=>value&&Number.isFinite(+value.lat)&&Number.isFinite(+value.lon)&&Math.abs(+value.lat)<=85&&Math.abs(+value.lon)<=180;
 const cleanName=value=>String(value||'').replace(/역$/,'').trim();
 const edgeKey=(a,b)=>a<b?`${a}\u0000${b}`:`${b}\u0000${a}`;
@@ -20,10 +20,27 @@ function representativeGeometry(raw){
  }
  return points;
 }
-// Station coordinates may describe a platform beside the running line. When
-// both neighboring rail points are almost the same, drawing the platform as a
-// mandatory vertex creates a visible out-and-back spur. Keep the stop metadata
-// while placing that vertex on the verified running line between its neighbors.
+// Join approaches only at a vertex both running paths actually use. Restrict
+// overlap repair to the station throat and reject a reversal at that vertex.
+function stationApproachJoin(incoming,outgoing){
+ const end=incoming.at(-1).coord,start=outgoing[0].coord;
+ if(distanceKm(end,start)>.4)return null;
+ const outgoingVertices=new Map();
+ for(let i=0;i<outgoing.length-1;i++){
+  if(i&&(outgoing[i].name||distanceKm(start,outgoing[i].coord)>.4))break;
+  outgoingVertices.set(coordKey(outgoing[i].coord),i);
+ }
+ for(let i=incoming.length-1;i>0;i--){
+  const point=incoming[i];
+  if(i!==incoming.length-1&&(point.name||distanceKm(end,point.coord)>.4))break;
+  const j=outgoingVertices.get(coordKey(point.coord));
+  if(j===undefined)continue;
+  const before=incoming[i-1].coord,after=outgoing[j+1].coord;
+  if(distanceKm(before,after)**2>=distanceKm(before,point.coord)**2+distanceKm(point.coord,after)**2)return {i,j};
+ }
+ return null;
+}
+
 function smoothStationApproaches(path){
  const points=path.map(point=>({...point,coord:{...point.coord}}));
  for(let index=1;index<points.length-1;index++){const point=points[index];if(!point.name||point.fixedAnchor)continue;const before=points[index-1].coord,after=points[index+1].coord,incoming=distanceKm(before,point.coord),outgoing=distanceKm(point.coord,after),gap=distanceKm(before,after),travel=incoming+outgoing;if(incoming>.8||outgoing>.8||gap>.3||travel<gap*2+.05)continue;point.coord={lat:(before.lat+after.lat)/2,lon:(before.lon+after.lon)/2};}
@@ -91,8 +108,35 @@ function stationRoute(model,from,to,line='',grade=''){
  let cache=stationRouteCache.get(model);
  if(!cache){cache=new Map();stationRouteCache.set(model,cache);}
  const key=JSON.stringify([start.name,end.name,line,grade]);
- if(!cache.has(key))cache.set(key,resolveStationRoute(model,start,end,line,grade));
+ if(!cache.has(key))cache.set(key,daejeonHighSpeedApproach(model,start,end,resolveStationRoute(model,start,end,line,grade)));
  return cache.get(key);
+}
+
+// The source contains an uninterrupted north/south running track through
+// Daejeon on the Sejong approach. The parallel east/west route has its own
+// anchor in routeVariants. The representative south approach is still
+// unverified beyond the end of this source slice.
+function daejeonHighSpeedApproach(model,start,end,route){
+ if(route?.line!=='경부고속선'||!route.geometry?.length)return route;
+ const latest=model.data.latestMap;
+ if(latest?.source?.sha256!=='9ef9cd8bec9a773e43830e11d07ea7a2f3b1206f4faa7b374e5e08adbbf61530')return route;
+ const forward=start.name==='대전';
+ if(!forward&&end.name!=='대전')return route;
+ const other=forward?end:start;
+ const geometry=forward?route.geometry:[...route.geometry].reverse();
+ if(coordKey(geometry[0])!=='127.434288,36.331926')return route;
+ const track=latest.tracks[107];
+ if(track?.[0]?.join(',')!=='127.433005,36.33379'||track[2]?.join(',')!=='127.436247,36.328065')return route;
+ const source=[track[0],...track.slice(2,-1)].map(([lon,lat])=>({lon,lat}));
+ const [a,b]=source.slice(0,2).map(point=>mercatorPoint(point,0)),p=mercatorPoint(forward?start.coord:end.coord,0);
+ const dx=b.x-a.x,dy=b.y-a.y,t=((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy);
+ if(t<=0||t>=1)return route;
+ const anchor=mercatorCoordinate({x:a.x+t*dx,y:a.y+t*dy},0);
+ const north=other.name==='세종'&&coordKey(geometry[1])===coordKey(source[0]);
+ const south=other.name==='산내'&&route.representative;
+ if(!north&&!south)return route;
+ const adjusted=[anchor,...(north?geometry.slice(1):[...source.slice(1),...geometry.slice(1)])];
+ return {...route,geometry:forward?adjusted:adjusted.reverse()};
 }
 
 function resolveStationRoute(model,start,end,line,grade){
@@ -191,6 +235,17 @@ function removeUnsupportedTurns(path,source){
 }
 
 export function trainTrackRoute(model,train){
+ if(!train)return buildTrainTrackRoute(model,train);
+ let cache=trainRouteCache.get(model);
+ if(!cache){cache=new WeakMap();trainRouteCache.set(model,cache);}
+ const cached=cache.get(train);
+ if(cached&&cached.stops===train.stops)return cached.route;
+ const route=buildTrainTrackRoute(model,train);
+ cache.set(train,{stops:train.stops,route});
+ return route;
+}
+
+function buildTrainTrackRoute(model,train){
  const waypoints=trainGeoPath(model,train),network=buildRailNetwork(model),rawMapped=[];
  for(const waypoint of waypoints){const station=stationFor(network,waypoint.stationName||waypoint.name,waypoint.coord);if(station&&rawMapped.at(-1)?.station!==station)rawMapped.push({...waypoint,station,stationName:station.name,coord:station.coord});}
  const shortcuts=[...(model.data.mainlineMap?.passThroughVariants||[]),...(model.data.mainlineMap?.bypassSegments||[])].filter(item=>!item.grades||item.grades.includes(train?.grade)),mapped=[...rawMapped];
@@ -218,12 +273,30 @@ export function trainTrackRoute(model,train){
    if(partIndex===0)Object.assign(points[0],{stop:from.stop,name:from.name,fixedAnchor:route.preserveEndpoints});
    if(partIndex===parts.length-1)Object.assign(points.at(-1),{stop:to.stop,name:to.name,fixedAnchor:route.preserveEndpoints});
    const last=current.at(-1),first=points[0];
+   const sameStop=partIndex===0&&last?.name&&last.name===first.name;
+   const flexible=sameStop&&!keepEndpoint&&!route.preserveEndpoints;
    const sameCoord=last?.coord.lon===first.coord.lon&&last?.coord.lat===first.coord.lat;
    if(last&&(partIndex>0||!sameCoord)){
-    if(partIndex===0&&last.name===first.name&&!keepEndpoint&&!route.preserveEndpoints)first.coord=last.coord;
-    else {
-     if(partIndex===0&&(keepEndpoint||route.preserveEndpoints))missingSegments++;
-     if(!sameCoord&&current.length>1&&points.length>1&&(partIndex>0||last.name&&last.name===first.name)&&distanceKm(last.coord,first.coord)<=.4){
+    const join=flexible
+     ?stationApproachJoin(current,points):null;
+    if(join){
+     const anchor=points[join.j];
+     points.splice(0,join.j+1);
+     current.splice(join.i,current.length-join.i,{...last,coord:anchor.coord,fixedAnchor:true});
+     current.push(...points);
+     continue;
+    }
+    const source=flexible?sourceEdges(network):null;
+    const incomingBacked=source&&current.length>1&&supportedSourceEdge(source,current.at(-2).coord,last.coord);
+    const outgoingBacked=source&&points.length>1&&supportedSourceEdge(source,first.coord,points[1].coord);
+    if(flexible&&(!incomingBacked||!outgoingBacked)){
+
+     // Display-only estimates may include an off-track station centroid.
+     // Prefer the known track endpoint when just one approach is estimated.
+     if(!incomingBacked&&outgoingBacked)last.coord=first.coord;
+    }else {
+     if(partIndex===0)missingSegments++;
+     if(!sameCoord&&current.length>1&&points.length>1&&(partIndex>0||supportedSourceEdge(sourceEdges(network),last.coord,first.coord))&&distanceKm(last.coord,first.coord)<=.4){
       const anchors=[current.at(-2).coord,last.coord,first.coord,points[1].coord];
       // An overlap is already drawn by one approach. No second stroke is needed.
       if(coordKey(anchors[0])!==coordKey(anchors[2])&&coordKey(anchors[1])!==coordKey(anchors[3])){
@@ -251,6 +324,15 @@ export function trainTrackRoute(model,train){
    }
   }
  }
+ const stopAnchors=new Map();
+ for(const path of smoothedPaths)for(const [i,point] of path.entries()){
+  if(!point.stop||!point.name)continue;
+  const supported=(i>0&&!point.unconfirmedEdge)||(i+1<path.length&&!path[i+1].unconfirmedEdge);
+  if(!supported)continue;
+  const old=stopAnchors.get(point.name);
+  stopAnchors.set(point.name,old===undefined||old&&coordKey(old)===coordKey(point.coord)?point.coord:null);
+ }
+ for(const waypoint of waypoints)if(waypoint.stop)waypoint.trackAnchor=stopAnchors.get(waypoint.name)||null;
  return {paths:smoothedPaths,junctions,missingSegments,fallbackSegments,confirmedSegments,incompleteStations:[...incompleteStations],matched:paths.length>0&&missingSegments===0&&!incompleteStations.size,verified:paths.length>0&&missingSegments===0&&fallbackSegments===0&&!incompleteStations.size,waypoints};
 }
 
@@ -298,10 +380,11 @@ export function snapshotCoordinate(snapshot){
 export function snapshotTrackPosition(model,train,snapshot){
  const network=buildRailNetwork(model);
  const nodes=snapshot.nodes.map(node=>validCoord(node.coord)?node:{...node,coord:network.stationByName.get(cleanName(node.s))?.coord}).filter(node=>validCoord(node.coord)),position=operationPosition(snapshot,nodes);if(!position)return null;
- const a=nodes[position.index],b=nodes[position.nextIndex];if(!a||!b)return null;if(a===b||position.index===position.nextIndex){const station=stationFor(network,a.s,a.coord);if(!station)return null;if((train.stops||[]).some((stop,index,all)=>incompleteApproach(model,train.line,stop.s,all[index+1]?.s)?.station===station.name))return null;const variants=(model.data.mainlineMap?.routeVariants||[]).filter(item=>(!item.grade||item.grade===train?.grade)&&(!item.line||String(train?.line||'').split('·').includes(item.line)));
- const anchors=variants.flatMap(item=>item.from===station.name?[item.geometry[0]]:item.to===station.name?[item.geometry.at(-1)]:[]);
- if(anchors.length&&anchors.every(([lon,lat])=>lon===anchors[0][0]&&lat===anchors[0][1]))return {lon:anchors[0][0],lat:anchors[0][1]};
- const matches=[];for(const route of model.data.mainlineMap?.routes||[]){for(const [index,raw] of route.stations.entries()){if(cleanName(raw.name)!==station.name)continue;const before=route.segments?.[index-1],after=route.segments?.[index];if(before?.length>1)matches.push(before.at(-1));if(after?.length>1)matches.push(after[0]);}}const unique=[...new Map(matches.map(([lon,lat])=>[`${lon},${lat}`,{lat:+lat,lon:+lon}])).values()];return unique.length===1?unique[0]:null;}
+ const a=nodes[position.index],b=nodes[position.nextIndex];if(!a||!b)return null;if(a===b||position.index===position.nextIndex){
+  const route=trainTrackRoute(model,train);
+  const stops=route.waypoints.filter(point=>point.stop&&point.name===cleanName(a.s));
+  return stops.length===1?stops[0].trackAnchor||null:null;
+ }
  if(isUnconfirmedSegment(model,train,a.s,b.s)||incompleteApproach(model,train?.line,a.s,b.s))return null;
  const route=stationRoute(model,{name:a.s,coord:a.coord},{name:b.s,coord:b.coord},train?.line,train?.grade)?.geometry;if(!route?.length)return null;
  const segments=[];let total=0;
@@ -476,18 +559,19 @@ export function mountRailMap(host,options){
   }
   // Running geometry can end at a track anchor offset from the station center.
   // Selected stops decorate the existing station marker at its own coordinates.
-  const stops=new Map(),labelEvery=Math.max(1,Math.ceil(state.selectedStops.length/8));
+  const stops=new Map(),stopAnchors=new Map(),labelEvery=Math.max(1,Math.ceil(state.selectedStops.length/8));
   state.selectedStops.forEach((waypoint,index)=>{
    const station=state.network.stationByName.get(waypoint.stationName);
    if(!station)return;
    const label=index===0||index===state.selectedStops.length-1||index%labelEvery===0||waypoint.name===state.nextStop;
    stops.set(station.name,label||stops.get(station.name)||false);
-   const point=screen(station.coord,center,width,height);
+   if(waypoint.trackAnchor)stopAnchors.set(station.name,waypoint.trackAnchor);
+   const point=screen(waypoint.trackAnchor||station.coord,center,width,height);
    if(label&&visible(point))labelCells.add(labelCell(point));
   });
   const stationThreshold=state.zoom<=6?100:state.zoom<8?120:state.zoom<9?60:state.zoom<10?20:state.zoom<11?5:0;
   for(const station of state.network.stations){
-   const selected=stops.has(station.name),next=station.name===state.nextStop&&selected,p=screen(station.coord,center,width,height);
+   const selected=stops.has(station.name),next=station.name===state.nextStop&&selected,p=screen(stopAnchors.get(station.name)||station.coord,center,width,height);
    if(!visible(p)||(!selected&&(station.mapOnly||(!station.stopping&&state.zoom<9))))continue;
    const major=station.stopping&&(stationThreshold===0||station.services>=stationThreshold);
    if(!selected&&!major&&state.zoom<9)continue;

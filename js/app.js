@@ -374,14 +374,7 @@ function railMapPage(){
  const saved=railMapFocus?null:rememberedRailView;
  let selection=null,tracking='off',listHidden=false,listExpanded=false,allMarkers=[],frame=0,timer=0;
  let cancelFollowPress=()=>{},position=null,visibleHeight=host.clientHeight;
- const cachedRoutes=new WeakMap();
- const routeFor=train=>{
-  const stops=train.stops,cached=cachedRoutes.get(train);
-  if(cached?.stops===stops)return cached.route;
-  const route=trainTrackRoute(model,train);
-  cachedRoutes.set(train,{stops,route});
-  return route;
- };
+ const routeFor=train=>trainTrackRoute(model,train);
  const controller=mountRailMap(host,{
   network,center:railMapFocus||saved?.center,zoom:railMapFocus?9:saved?.zoom||6,settings:mapSettings,
   visibleHeight:()=>visibleHeight,

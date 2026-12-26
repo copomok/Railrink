@@ -103,7 +103,12 @@ test('both apps consume the original files and one shared railway domain',()=>{
   assert.ok(sharedFiles().reduce((bytes,file)=>bytes+fs.statSync(path.join(sourceRoot,file)).size,0)<6*1024*1024);
   const network=buildRailNetwork(model);assert.equal(network.source.kind,'nimby-map-lines-exact-topology');assert.equal(network.source.mainlineOnly,false);assert.equal(network.source.routeSelectionMainlineOnly,true);assert.equal(network.source.routeCount,56);assert.equal(network.source.rawTrackCount,12980);assert.equal(network.source.exactTrackGeometry,true);assert.equal(network.source.syntheticEdgeCount,0);assert.equal(network.source.verifiedTopologyLinkCount,8);assert.equal(network.source.verifiedBypassCount,2);assert.equal(network.source.passThroughVariantCount,1);assert.equal(network.source.verifiedSegments,181);assert.equal(network.source.routeConfirmedSegments,28);assert.equal(network.source.representativeSegments,266);assert.equal(network.geometry.length,12980);assert.equal(network.topologyGeometry.length,8);assert.equal(network.renderGeometry.length,12991);
   assert.ok(context.RailData.mainlineMap.routes.every(route=>!/(도시철도|광주1호선|서울[1-9]호선)/.test(route.line)));
-  for(const number of ['2038','8039','1142','1198']){const train=model.trains.find(item=>String(item.no)===number),route=trainTrackRoute(model,train);const split=['2038','1198'].includes(number);assert.equal(route.paths.length,split?2:1,number);assert.equal(route.missingSegments,split?1:0,number);assert.ok(route.fallbackSegments>0,number);assert.equal(route.verified,false,number);}
+  for(const number of ['2038','8039','1142','1198']){const train=model.trains.find(item=>String(item.no)===number),route=trainTrackRoute(model,train);const gaps={'2038':1,'1198':2}[number]||0;assert.equal(route.paths.length,gaps+1,number);assert.equal(route.missingSegments,gaps,number);assert.ok(route.fallbackSegments>0,number);assert.equal(route.verified,false,number);}
+  const daejeonAnchor=no=>trainTrackRoute(model,model.trains.find(item=>String(item.no)===no)).waypoints.find(point=>point.name==='대전').trackAnchor;
+  const highSpeedAnchor=daejeonAnchor('81'),conventionalAnchor=daejeonAnchor('1396');
+  assert.ok(Math.abs(highSpeedAnchor.lon-127.4341)<.00001);
+  assert.deepEqual(conventionalAnchor,{lon:127.43335,lat:36.333897});
+  assert.equal(daejeonAnchor('1198'),null,'Daejeon approaches on separate tracks have no common stop coordinate');
   const busanExpress=model.trains.find(train=>['KTX','KTX-산천','SRT'].some(grade=>String(train.grade).startsWith(grade))&&train.stops.some((stop,index)=>stop.s==='청도'&&train.stops[index+1]?.s==='부산'));assert.ok(busanExpress,'청도-부산 고속열차가 필요합니다.');const busanRoute=trainTrackRoute(model,busanExpress),points=busanRoute.paths[0],cheongdo=points.findIndex(point=>point.name==='청도'),busan=points.findIndex((point,index)=>index>cheongdo&&point.name==='부산'),highSpeed=points.slice(cheongdo,busan+1).map(point=>point.coord);assert.ok(highSpeed.some(point=>Math.abs(point.lon-129.006082)<1e-6&&Math.abs(point.lat-35.395952)<1e-6));assert.ok(!highSpeed.some(point=>point.lon<128.85&&point.lat>35.47&&point.lat<35.53),'청도-부산 고속열차가 밀양 정차축을 사용합니다.');
   const routePoints=no=>trainTrackRoute(model,model.trains.find(train=>String(train.no)===no)).paths.flat().map(point=>point.coord),has=(points,lon,lat)=>points.some(point=>Math.abs(point.lon-lon)<1e-6&&Math.abs(point.lat-lat)<1e-6);
   const gangneung=routePoints('1234');assert.ok(has(gangneung,128.885778,37.739533));assert.ok(!has(gangneung,128.894021,37.758135));
@@ -194,7 +199,12 @@ test('both apps consume the original files and one shared railway domain',()=>{
     const before=route.paths[i-1].at(-1),after=piece[0];
     return before.name===station&&after.name===station&&[before,after].some(point=>point.coord.lon===lon&&point.coord.lat===lat);
    }));
-   const adjusted=uses('경부고속선','세종','서대전')||uses('전라선','북순천','순천')||uses('경전선','보성','조성')||verifiedBoundary;
+   const distinctTrackApproach=route.paths.some((piece,i)=>{
+    const before=route.paths[i-1]?.at(-1),after=piece[0];
+    return before?.name&&before.name===after.name&&!before.unconfirmedEdge&&!piece[1]?.unconfirmedEdge&&
+      distance(before.coord,after.coord)>0;
+   });
+   const adjusted=uses('경부고속선','세종','서대전')||uses('전라선','북순천','순천')||uses('경전선','보성','조성')||verifiedBoundary||distinctTrackApproach;
    if(adjusted){
     assert.ok(route.paths.length>1&&route.missingSegments>0,train.no);
    }else {

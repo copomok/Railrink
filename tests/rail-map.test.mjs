@@ -99,3 +99,18 @@ test('geometric crossings do not create a traversable connection',()=>{
  const train={no:'X1',grade:'ITX',line:'교차',stops:[{s:'서',dep:'8:00'},{s:'북',arr:'8:20'}]},coords={서:{lat:37,lon:126.99},동:{lat:37,lon:127.01},남:{lat:36.99,lon:127},북:{lat:37.01,lon:127}},routes=[{line:'동서',stations:[{name:'서',...coords.서},{name:'동',...coords.동}],segments:[[[126.99,37],[127.01,37]]],segmentSources:[[31]]},{line:'남북',stations:[{name:'남',...coords.남},{name:'북',...coords.북}],segments:[[[127,36.99],[127,37.01]]],segmentSources:[[32]]}],mainlineMap={source:{kind:'nimby-map-lines-exact-topology',mainlineOnly:true,verifiedSegments:2,unverifiedSegments:0,syntheticEdgeCount:0},routes},crossingModel=createModel({trains:[train],stationDB:Object.fromEntries(Object.entries(coords).map(([name,coord])=>[name+'역',coord])),stops:item=>item.stops,coordinate:name=>coords[name],isPass:()=>false,mainlineMap},{getItem:()=>null}),route=trainTrackRoute(crossingModel,train);
  assert.equal(route.paths.length,0);assert.equal(route.missingSegments,1);assert.equal(route.fallbackSegments,0);
 });
+
+test('different station approaches cannot create a shortcut between parallel running tracks',()=>{
+ const coords={A:{lon:127,lat:37},Hub:{lon:127.01,lat:37.0005},B:{lon:127.02,lat:37.001}};
+ const incoming=[[127,37],[127.01,37]],outgoing=[[127.01,37.001],[127.02,37.001]];
+ const train={no:'PL',grade:'KTX',line:'본선',stops:[{s:'A',dep:'8:00'},{s:'Hub',arr:'8:10',dep:'8:12'},{s:'B',arr:'8:20'}]};
+ const mainlineMap={routes:[{line:'본선',stations:Object.entries(coords).map(([name,coord])=>({name,...coord})),segments:[incoming,outgoing],segmentSources:[[1],[2]]}]};
+ const model=createModel({trains:[train],stops:item=>item.stops,coordinate:name=>coords[name],isPass:()=>false,mainlineMap,latestMap:{tracks:[incoming,outgoing]}},{getItem:()=>null});
+ const route=trainTrackRoute(model,train);
+ assert.equal(route.missingSegments,1);
+ assert.deepEqual(route.paths.map(path=>path.map(({coord})=>[coord.lon,coord.lat])),[incoming,outgoing]);
+ assert.equal(route.junctions.length,0);
+ assert.equal(route.waypoints.find(point=>point.name==='Hub').trackAnchor,null);
+ const snapshot=operationSnapshot(model,train,{from:'A',to:'B',date:'2026-11-03'},new Date('2026-11-03T08:11:00+09:00'));
+ assert.equal(snapshotTrackPosition(model,train,snapshot),null);
+});
