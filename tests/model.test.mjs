@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {runtimeSource,sharedFiles,sourceRoot,tokenSource,ticketExcludedFiles} from '../tools/source.mjs';
 import {createModel,kstDate,addDays,STORE_KEY} from '../js/model.js';
-import {mercatorPoint,buildRailNetwork,passengerDisplayGeometry,passengerTrainRoute,snapshotTrackCoordinate,stationTimetable,trainDisplayRoute,trainRunQuery,trainTrackRoute} from '../js/rail-map.js';
+import {mercatorPoint,buildRailNetwork,passengerDisplayGeometry,passengerDisplayAudit,passengerTrainRoute,snapshotTrackCoordinate,stationTimetable,trainDisplayRoute,trainRunQuery,trainTrackRoute} from '../js/rail-map.js';
 import {selectedRoutePath} from '../js/rail-junctions.js';
 import {buildStationLayouts} from '../js/station-layouts.js';
 import {prepareTrainMotion,trainMotionAt} from '../js/rail-map-motion.js';
@@ -610,7 +610,7 @@ test('Jakcheon–Gangjin background track follows the 1926 display route',()=>{
 test('passenger layer retains Jochiwon, Bugang and historic train corridors without editing the source',()=>{
  const network=buildRailNetwork(model);
  const baseline=[network.geometry,network.routingGeometry].map(value=>JSON.stringify(value));
- const stroke=passengerDisplayGeometry(model);
+ const {sourcePaths:stroke}=passengerDisplayAudit(model);
  const key=(a,b)=>[a.join(','),b.join(',')].sort().join('|');
  const edges=new Set(stroke.flatMap(path=>path.slice(1).map((b,i)=>key(path[i],b))));
  assert.ok(edges.has(key([127.307672,36.604176],[127.305161,36.603198])));
@@ -642,11 +642,34 @@ test('an operational fallback cannot become a national background track',()=>{
  assert.ok(background.has(key([126.799661,34.677427],[126.802807,34.664719])));
 });
 
-test('overview only draws existing source edges and keeps both Cheongju approaches',()=>{
+test('overview derives source strokes and bounded tapers, keeping both Cheongju approaches',()=>{
  const network=buildRailNetwork(model),source=JSON.stringify(network.renderGeometry),routing=JSON.stringify(network.routingGeometry);
  const key=(a,b)=>[a.join(','),b.join(',')].sort().join('|');
  const edges=paths=>new Set(paths.flatMap(path=>path.slice(1).flatMap((b,i)=>b.join(',')!==path[i].join(',')?[key(path[i],b)]:[])));
- const allowed=edges(network.renderGeometry),overview=passengerDisplayGeometry(model),drawn=edges(overview);
+ const allowed=edges(network.renderGeometry),{sourcePaths,joins}=passengerDisplayAudit(model),drawn=edges(sourcePaths);
+ assert.ok(joins.length>0);
+ const degrees=paths=>{
+  const graph=new Map();
+  for(const path of paths)for(let i=1;i<path.length;i++){
+   const a=path[i-1].join(','),b=path[i].join(',');
+   if(a===b)continue;
+   if(!graph.has(a))graph.set(a,new Set());if(!graph.has(b))graph.set(b,new Set());
+   graph.get(a).add(b);graph.get(b).add(a);
+  }
+  return graph;
+ };
+ const beforeDegrees=degrees(sourcePaths),afterDegrees=degrees(passengerDisplayGeometry(model));
+ const countOpen=graph=>[...graph.values()].filter(neighbors=>neighbors.size===1).length;
+ assert.ok(countOpen(afterDegrees)<countOpen(beforeDegrees)*.55,'collapsed approach gaps should be significantly reduced');
+ for(const join of joins){
+  assert.ok(afterDegrees.get(join.path[0].join(','))?.size>=2,'the approach must reach its join');
+  assert.ok(afterDegrees.get(join.path.at(-1).join(','))?.size>=2,'the representative must share the join anchor');
+  assert.ok(allowed.has(join.source),join.source);
+  assert.ok(drawn.has(join.representative),join.representative);
+  assert.ok(join.offset<=(join.scope==='station'?210:35));
+  const [a,b]=join.path.length?[join.path[0],join.path.at(-1)]:[];
+  assert.ok(Math.hypot((a[0]-b[0])*89000,(a[1]-b[1])*111000)<=330.001);
+ }
  assert.ok(drawn.size>8000 && drawn.size<allowed.size/2);
  for(const e of drawn)assert.ok(allowed.has(e),e);
  // Bukcheongju continuous through track; do not draw an authored short return.
@@ -669,7 +692,7 @@ test('West Daejeon overview keeps the continuous real trunk and only moves its d
  const source=network.renderGeometry.find(path=>path[0].join(',')==='127.420752,36.369497'&&path.at(-1).join(',')==='127.381567,36.296054');
  assert.ok(source);
  const k=(a,b)=>[a.join(','),b.join(',')].sort().join('|');
- const visible=new Set(passengerDisplayGeometry(model).flatMap(p=>p.slice(1).map((b,i)=>k(p[i],b))));
+ const visible=new Set(passengerDisplayAudit(model).sourcePaths.flatMap(p=>p.slice(1).map((b,i)=>k(p[i],b))));
  for(let i=1;i<source.length;i++){
   const a=source[i-1],b=source[i];
   if(a.join(',')===b.join(',')||Math.min(a[1],b[1])<36.3164||Math.max(a[1],b[1])>36.3264)continue;

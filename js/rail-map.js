@@ -680,7 +680,8 @@ function passengerOverview(model){
   const network=buildRailNetwork(model);
   // Railrink's previously verified display layer is the only drawing source.
   // The service adapter and authored line shapes can select full corridors,
-  // but are never allowed to add an edge to this layer.
+  // but cannot add unknown routes. Local tapers only reattach verified
+  // collapsed lane approaches to their visible representative.
   const families=new Map();
   for(const route of model.data.mainlineMap?.routes||[])for(const ids of route.segmentSources||[])
    for(const i of ids||[]){if(!families.has(i))families.set(i,new Set());families.get(i).add(route.line);}
@@ -701,6 +702,7 @@ function passengerOverview(model){
 }
 
 export function passengerDisplayGeometry(model){return passengerOverview(model).paths;}
+export function passengerDisplayAudit(model){const {sourcePaths,joins}=passengerOverview(model);return {sourcePaths,joins};}
 export function passengerDisplayCoordinate(model,coord,heading){return passengerOverview(model).snap(coord,heading);}
 
 export function passengerTrainRoute(model,train){

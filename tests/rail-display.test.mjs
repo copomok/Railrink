@@ -59,7 +59,7 @@ test('source overview never paints guide geometry or merges a distinct crossing'
  const result=sourceRailOverview(source,{preferred:[main,parallel,distinct],guides:[[[127,36],[127.02,36.001]]]});
  const edge=(a,b)=>[a.join(','),b.join(',')].sort().join('|');
  const allowed=new Set(source.flatMap(path=>path.slice(1).map((p,i)=>edge(path[i],p))));
- const actual=result.paths.flatMap(path=>path.slice(1).map((p,i)=>edge(path[i],p)));
+ const actual=result.sourcePaths.flatMap(path=>path.slice(1).map((p,i)=>edge(path[i],p)));
  assert.ok(actual.includes(edge(...distinct)));
  assert.ok(actual.every(e=>allowed.has(e)));
  assert.ok(result.paths.length<3);
@@ -80,7 +80,7 @@ test('large-station overview collapses local parallel platform lanes without fak
  const overview=sourceRailOverview(source,{preferred,hubs:[{coord:{lon:127.003,lat:36.0002},radius:650,tolerance:150,corridors:[{lanes}]}]});
  const key=(a,b)=>[a.join(','),b.join(',')].sort().join('|');
  const edges=paths=>new Set(paths.flatMap(path=>path.slice(1).map((p,i)=>key(path[i],p))));
- const before=edges(base.paths),after=edges(overview.paths),allowed=edges(source);
+ const before=edges(base.sourcePaths),after=edges(overview.sourcePaths),allowed=edges(source);
  assert.ok(after.size<before.size,'parallel lanes remain');
  assert.ok(after.has(key(...crossing)),'distinct crossing missing');
  assert.ok(after.has(key(...remote)),'remote track changed');
@@ -90,4 +90,28 @@ test('large-station overview collapses local parallel platform lanes without fak
  const point=overview.snap(station);
  assert.notEqual(point.lat,station.lat);
  assert.equal(station.lat,36.0002);
+});
+
+test('collapsed lane approaches taper into the representative without connecting unrelated crossings',async()=>{
+ const {sourceRailOverview}=await import('../js/rail-infrastructure.js');
+ const main=[[127,36],[127.002,36],[127.004,36],[127.008,36]];
+ const lane=[[127,36.002],[127.001,36.0005],[127.003,36.0003],[127.005,36.0003],[127.007,36.002]];
+ const extra=[[127,35.998],[127.001,35.9995],[127.003,35.9996],[127.005,35.9996],[127.007,35.998]];
+ const crossing=[[127.003,35.997],[127.003,36.003]];
+ const terminal=[[127.006,36.0019],[127.006,36.0008]];
+ const source=[main,lane,extra,crossing,terminal],snapshot=JSON.stringify(source);
+ const lanes=[main,lane,extra].map(path=>({source:path.slice(2,4),center:path[2]}));
+ const overview=sourceRailOverview(source,{preferred:source,hubs:[{coord:{lon:127.004,lat:36},radius:850,tolerance:150,corridors:[{lanes}]}]});
+ assert.ok(overview.joins.length>0,'a hidden lane should have a visual merge');
+ const key=(a,b)=>[a.join(','),b.join(',')].sort().join('|');
+ const edges=new Set(overview.sourcePaths.flatMap(path=>path.slice(1).map((p,i)=>key(path[i],p))));
+ assert.ok(edges.has(key(...crossing))&&edges.has(key(...terminal)));
+ const points=new Map();
+ for(const path of overview.paths)for(const p of new Set(path.map(p=>p.join(','))))points.set(p,(points.get(p)||0)+1);
+ for(const join of overview.joins){
+  assert.ok(points.get(join.path.at(-1).join(','))>=2,'taper must have an exact shared anchor');
+  assert.ok(join.path.every(p=>p.every(Number.isFinite)));
+  assert.ok(!join.source.includes(terminal[0].join(','))&&!join.source.includes(crossing[0].join(',')));
+ }
+ assert.equal(JSON.stringify(source),snapshot);
 });
