@@ -713,12 +713,32 @@ function passengerOverview(model){
 export function passengerDisplayGeometry(model){return passengerOverview(model).paths;}
 export function passengerDisplayAudit(model){const {sourcePaths,joins}=passengerOverview(model);return {sourcePaths,joins};}
 export function passengerDisplayCoordinate(model,coord,heading){return passengerOverview(model).snap(coord,heading);}
+// The current game services use these exact station IDs, not the older
+// same-name records or the legacy mainline label coordinates. These three
+// passenger stops are verified on the saved representative rail. Keep this
+// override display-only, scoped to the checked save and exact station ID.
+const reviewedPassengerStationIds=new Map([
+ ['동림','1125900079333378'],
+ ['문덕','1125900079071234'],
+ ['평원','1125900078678020'],
+]);
 export function passengerDisplayStationCoordinate(model,station,trackAnchor){
  const overview=passengerOverview(model);
+ const reviewedId=reviewedPassengerStationIds.get(station.name);
+ if(reviewedId&&latestSourceVersion(model)==='9ef9cd8bec9a773e43830e11d07ea7a2f3b1206f4faa7b374e5e08adbbf61530'){
+  const verified=model.data.latestMap.stations.find(s=>s.id===reviewedId&&s.name===station.name&&validCoord(s));
+  if(verified){
+   const source={lon:verified.lon,lat:verified.lat},point=overview.snapStation(source,station.name);
+   if(point&&distanceKm(source,point)<=.03)return point;
+  }
+ }
  // A large hub has one display location independent of the selected train.
  // The train marker and route still use their own original motion geometry.
  const hub=(station.platformNumbers?.size||0)>=5||station.name==='평택';
- return overview.snapStation(station.coord,station.name,hub?null:trackAnchor);
+ const coordinate=overview.snapStation(station.coord,station.name,hub?null:trackAnchor);
+ // A platform-specific approach can lie outside the simplified overview.
+ // Retain the verified general station point rather than hiding a selected stop.
+ return coordinate||(trackAnchor&&!hub?overview.snapStation(station.coord,station.name):null);
 }
 
 export function passengerTrainRoute(model,train){
