@@ -66,6 +66,33 @@ function stationLayouts(network){
  return stationLayoutCache.get(network);
 }
 
+// This branch is published as service geometry without a connected
+// physical edge in the save. Both display layers use the same station anchors.
+function jakcheonGangjinDisplayPath(mainline,stations){
+ const routes=mainline?.routes||[];
+ const departure=(line,from,to)=>{
+  for(const route of routes){
+   if(route.line!==line)continue;
+   const i=route.stations.findIndex((station,index)=>station.name===from&&route.stations[index+1]?.name===to);
+   const point=route.routeSegments?.[i]?.[0]||route.segments?.[i]?.[0];
+   if(point)return {lon:point[0],lat:point[1]};
+  }
+  return stations.get(from)?.coord;
+ };
+ const start=departure('경전선','작천','영암'),end=departure('제주선','강진','완도');
+ if(!start||!end)return null;
+ for(const route of mainline?.routes||[]){
+  if(route.line!=='제주선')continue;
+  const index=route.stations.findIndex((station,i)=>edgeKey(station.name,route.stations[i+1]?.name)===edgeKey('작천','강진'));
+  const raw=route.displaySegments?.[index];
+  if(!raw||raw.length<3)continue;
+  const points=representativeGeometry(route.stations[index].name==='작천'?raw:[...raw].reverse());
+  if(points.length<3||distanceKm(start,points[0])>.4||distanceKm(end,points.at(-1))>.4)continue;
+  return [start,...points.slice(1,-1),end];
+ }
+ return null;
+}
+
 /** Build the NIMBY Rail original mainline map as a station-to-station network. */
 export function buildRailNetwork(model){
  if(networkCache.has(model))return networkCache.get(model);
@@ -95,7 +122,9 @@ export function buildRailNetwork(model){
  const rawGeometry=(model.data.latestMap?.tracks||[]).filter(path=>Array.isArray(path)&&path.length>1),geometry=[];
  if(rawGeometry.length)geometry.push(...rawGeometry);else for(const route of mainline?.routes||[]){let current=[];for(const raw of route.displaySegments||route.segments||[]){const segment=(raw||[]).filter(([lon,lat])=>Number.isFinite(+lon)&&Number.isFinite(+lat));if(segment.length<2){if(current.length>1)geometry.push(current);current=[];continue;}const joined=current.length&&current.at(-1)[0]===segment[0][0]&&current.at(-1)[1]===segment[0][1];if(current.length&&!joined){geometry.push(current);current=[];}current.push(...(current.length?segment.slice(1):segment));}if(current.length>1)geometry.push(current);}
  const layers=railLayers(geometry,mainline);
- const result={stations:[...stations.values()],edges:[...edges.values()],...layers,renderGeometry:[...suncheonDisplayTracks(layers.renderGeometry,latestSourceVersion(model)),...jiksanDisplayTracks(model.data.latestMap)],stationByName:stations,
+ const jakcheonGangjin=jakcheonGangjinDisplayPath(mainline,stations);
+ const displayBranches=jakcheonGangjin&&rawGeometry.length?[jakcheonGangjin.map(({lon,lat})=>[lon,lat])]:[];
+ const result={stations:[...stations.values()],edges:[...edges.values()],...layers,renderGeometry:[...suncheonDisplayTracks(layers.renderGeometry,latestSourceVersion(model)),...jiksanDisplayTracks(model.data.latestMap),...displayBranches],stationByName:stations,jakcheonGangjin,
   lines:[...lineCounts].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'ko')).map(([name,services])=>({name,services})),
   source:mainline?.source?{...mainline.source,mainlineOnly:false,routeSelectionMainlineOnly:true,exactTrackGeometry:Boolean(rawGeometry.length),rawTrackCount:rawGeometry.length,trainCount:model.trains.length,renderedStationCount:stations.size,linkedStationCount:[...stations.values()].filter(station=>!station.mapOnly).length}:{kind:'timetable-coordinate-topology',mainlineOnly:false,exactTrackGeometry:false,trainCount:model.trains.length,stationCount:stations.size,linkedStationCount:[...stations.values()].filter(station=>!station.mapOnly).length}
  };
@@ -435,6 +464,66 @@ function routeStationLanes(model,network,path,source,train){
  }
 }
 
+function connectGangneungTerminal(network,path,source){
+ const lanes=stationLayouts(network).get('강릉')?.corridors.flatMap(corridor=>corridor.lanes)||[];
+ if(!lanes.length||path.length<2)return;
+ for(const fromStart of [false,true]){
+  const stop=fromStart?path[0]:path.at(-1);
+  if(stop.name!=='강릉'||!stop.stop||stop.fixedAnchor)continue;
+  const direction=fromStart?1:-1,start=fromStart?0:path.length-1;
+  const station=network.stationByName.get(stop.name);
+  for(let i=start+direction;path[i];i+=direction){
+   const entry=path[i].coord;
+   if(path[i].name||distanceKm(entry,station.coord)>3.5)break;
+   if(!source.neighbors.has(coordKey(entry)))continue;
+   const options=lanes.flatMap(lane=>lane.source.flatMap(([lon,lat])=>
+    connectedStationLanes(source.neighbors,entry,{lon,lat},[lane])));
+   options.sort((a,b)=>a.cost-b.cost);
+   const best=options[0];
+   if(!best)continue;
+   const [a,b]=best.points.slice(-2);
+   const anchor=stationTrackProjection([station.coord.lon,station.coord.lat],[a.lon,a.lat],[b.lon,b.lat],180);
+   if(!anchor)continue;
+   const replacement=best.points.slice(1,-1).map(coord=>({coord,stop:false,name:''}));
+   const [lon,lat]=anchor.point;
+   replacement.push({...stop,coord:{lon,lat},fixedAnchor:true,unconfirmedEdge:false});
+   if(fromStart)path.splice(0,i,...replacement.reverse());
+   else path.splice(i+1,path.length-i-1,...replacement);
+   break;
+  }
+ }
+}
+
+// Shift a stop to the passenger section of the same saved edge already
+// used by the service. Retain its original vertex when onward travel uses it.
+function alignReviewedHubStops(network,path){
+ const layouts=stationLayouts(network);
+ for(let i=0;i<path.length;i++){
+  const stop=path[i],layout=layouts.get(stop.name);
+  if(!stop.stop||stop.fixedAnchor||!layout?.reviewedHub)continue;
+  const station=network.stationByName.get(stop.name);
+  const position=coordKey(stop.coord);
+  const lanes=layout.corridors.flatMap(corridor=>corridor.lanes).filter(lane=>lane.role==='platform');
+  for(const direction of [-1,1]){
+   const next=path[i+direction];
+   if(!next||next.name)continue;
+   const section=edgeKey(position,coordKey(next.coord));
+   const lane=lanes.find(item=>edgeKey(...item.source.map(coord=>coord.join(',')))===section);
+   if(!lane)continue;
+   const [a,b]=lane.source;
+   const anchor=stationTrackProjection([station.coord.lon,station.coord.lat],a,b,180)?.point;
+   if(!anchor||anchor.join(',')===position)continue;
+   const [lon,lat]=anchor;
+   const adjusted={...stop,coord:{lon,lat},fixedAnchor:true,unconfirmedEdge:false};
+   if(i===0||i===path.length-1){path[i]=adjusted;break;}
+   const vertex={...stop,name:'',stop:false};
+   path.splice(i,1,...(direction<0?[adjusted,vertex]:[vertex,adjusted]));
+   i++;
+   break;
+  }
+ }
+}
+
 // Accept a platform or a bypass only when the same source track already
 // connects both approaches. A visual reference lane is never a routing edge.
 function anchorStationLayout(network,path,source){
@@ -529,6 +618,10 @@ export function trainTrackRoute(model,train,display=false){
 // before fitting a curve, and avoid borrowing unrelated corridors by proximity.
 function estimatedStationRoute(model,from,to,line){
  const lines=String(line||'').split('·');
+ if(lines.includes('제주선')&&edgeKey(from.stationName,to.stationName)===edgeKey('작천','강진')){
+  const path=buildRailNetwork(model).jakcheonGangjin;
+  if(path)return from.stationName==='작천'?path:[...path].reverse();
+ }
  for(const route of model.data.mainlineMap?.routes||[]){
   if(!lines.includes(route.line))continue;
   const a=route.stations.findIndex(station=>station.name===from.stationName);
@@ -672,6 +765,8 @@ function buildTrainTrackRoute(model,train,display){
   repairHubApproachLoops(model,path);
   alignSuwonThroughTrack(model,train,path);
   routeStationLanes(model,network,path,sourceEdges(network,true),train);
+  connectGangneungTerminal(network,path,sourceEdges(network,true));
+  alignReviewedHubStops(network,path);
   alignStationStops(network,path,sourceEdges(network));
   anchorStationLayout(network,path,sourceEdges(network,true));
  }

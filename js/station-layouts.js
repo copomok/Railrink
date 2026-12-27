@@ -8,6 +8,49 @@ const examples = new Map([
  ...['서울','수원','한강로','광주','목포','부산','천안','구미','서대전','대전'].map(name=>[name,'parallel-platforms']),
 ]);
 
+// Reference photos identify which existing corridors carry platforms.
+// Resolve the photographed sections by endpoints, independent of export order.
+const hubSections = new Map([
+ ['포항', [{
+  platforms: [
+   [129.339981,36.110129,129.339758,36.114159],[129.340067,36.109592,129.339843,36.113623],
+   [129.340303,36.110139,129.340079,36.114169],[129.340388,36.109602,129.340165,36.113633],
+   [129.340401,36.114177,129.340625,36.110147],[129.340487,36.113641,129.34071,36.10961],
+   [129.340717,36.114423,129.340945,36.110158],[129.341034,36.109714,129.34081,36.113654],
+  ],
+ }]],
+ ['강릉', [{
+  platforms: [
+   [128.902662,37.767331,128.899359,37.764646],[128.903096,37.767749,128.899786,37.765056],
+   [128.903373,37.767537,128.899587,37.764456],[128.903808,37.767955,128.900021,37.764874],
+   [128.903108,37.766948,128.899821,37.764278],[128.902859,37.766378,128.900053,37.764099],
+  ],
+ }]],
+ ['오산', [{
+  platforms: [
+   [127.065328,37.147713,127.06554,37.154292],[127.065451,37.146791,127.065508,37.151501],
+   [127.065716,37.147704,127.065974,37.152358],[127.065944,37.151488,127.066104,37.141906],
+   [127.066794,37.147679,127.06684,37.153259],[127.066972,37.14764,127.067019,37.153722],
+   [127.067201,37.151455,127.066951,37.1444],
+  ],
+  through: [[127.067298,37.150025,127.067209,37.14808],[127.067354,37.150023,127.067265,37.148078]],
+ },{
+  platforms: [
+   [127.064206,37.149475,127.098597,37.149873],[127.068043,37.148975,127.057909,37.150874],
+  ],
+ }]],
+ ['서청주', [{
+  platforms: [
+   [127.479498,36.649298,127.480911,36.647198],[127.47905,36.650182,127.480668,36.648042],
+   [127.481262,36.647077,127.479803,36.649296],[127.479878,36.649514,127.481376,36.647358],
+  ],
+ },{
+  platforms: [
+   [127.480869,36.648945,127.479467,36.646995],[127.480044,36.647971,127.481446,36.649919],
+  ],
+ }]],
+]);
+
 const meters = 111195;
 const cellSize = .01;
 const key = (x,y) => `${x},${y}`;
@@ -94,9 +137,40 @@ function assignRoles(lanes,type){
  });
 }
 
+function hubCorridors(station,grid,sections){
+ const {lon,lat}=station.coord;
+ const nearby=new Map();
+ const segmentKey=(a,b)=>[a.join(','),b.join(',')].sort().join('|');
+ for(const segment of nearbySegments(grid,lon,lat))nearby.set(segmentKey(...segment),segment);
+ const scale=meters*Math.cos(lat*Math.PI/180);
+ return sections.flatMap(section=>{
+  const lanes=[];
+  for(const [role,edges] of [['platform',section.platforms],['through',section.through||[]]]){
+   for(const [x1,y1,x2,y2] of edges){
+    const source=nearby.get(segmentKey([x1,y1],[x2,y2]));
+    if(!source)continue;
+    const a=[x1,y1],b=[x2,y2];
+    const dx=(b[0]-a[0])*scale,dy=(b[1]-a[1])*meters,length=Math.hypot(dx,dy);
+    const fraction=Math.max(0,Math.min(1,((lon-a[0])*scale*dx+(lat-a[1])*meters*dy)/length**2));
+    const at=t=>a.map((value,i)=>value+(b[i]-value)*t);
+    const center=at(fraction);
+    const lateral=((lon-center[0])*scale*dy-(lat-center[1])*meters*dx)/length;
+    const geometry=length<=510?[a,b]:[at(Math.max(0,fraction-240/length)),at(Math.min(1,fraction+240/length))];
+    lanes.push({role,source,center,lateral,distance:Math.abs(lateral),geometry});
+   }
+  }
+  return lanes.length?[{type:'parallel-platforms',lanes}]:[];
+ });
+}
+
 export function buildStationLayouts(stations,tracks){
  const grid=indexSegments(tracks),layouts=new Map();
  for(const station of stations){
+  const reviewed=hubSections.get(station.name);
+  if(reviewed){
+   layouts.set(station.name,{reference:true,reviewedHub:true,corridors:hubCorridors(station,grid,reviewed)});
+   continue;
+  }
   const example=examples.get(station.name);
   const count=station.platformNumbers?.size??0;
   const groups=sampleTracks(grid,station.coord,example||count>=5?120:65);
