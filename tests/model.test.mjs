@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {runtimeSource,sharedFiles,sourceRoot,tokenSource,ticketExcludedFiles} from '../tools/source.mjs';
 import {createModel,kstDate,addDays,STORE_KEY} from '../js/model.js';
-import {mercatorPoint,buildRailNetwork,snapshotTrackCoordinate,stationTimetable,trainDisplayRoute,trainRunQuery,trainTrackRoute} from '../js/rail-map.js';
+import {mercatorPoint,buildRailNetwork,passengerDisplayGeometry,passengerTrainRoute,snapshotTrackCoordinate,stationTimetable,trainDisplayRoute,trainRunQuery,trainTrackRoute} from '../js/rail-map.js';
 import {selectedRoutePath} from '../js/rail-junctions.js';
 import {buildStationLayouts} from '../js/station-layouts.js';
 import {prepareTrainMotion,trainMotionAt} from '../js/rail-map-motion.js';
@@ -605,4 +605,25 @@ test('Jakcheon–Gangjin background track follows the 1926 display route',()=>{
  const expected=path.slice(b,a+1).reverse().map(({coord})=>[coord.lon,coord.lat]);
  assert.deepEqual(network.renderGeometry.at(-1),expected);
  assert.ok(!network.routingGeometry.some(track=>JSON.stringify(track)===JSON.stringify(expected)));
+});
+
+test('passenger layer retains Jochiwon, Bugang and historic train corridors without editing the source',()=>{
+ const network=buildRailNetwork(model);
+ const baseline=[network.geometry,network.routingGeometry].map(value=>JSON.stringify(value));
+ const stroke=passengerDisplayGeometry(model);
+ const key=(a,b)=>[a.join(','),b.join(',')].sort().join('|');
+ const edges=new Set(stroke.flatMap(path=>path.slice(1).map((b,i)=>key(path[i],b))));
+ assert.ok(edges.has(key([127.307672,36.604176],[127.305161,36.603198])));
+ assert.ok(edges.has(key([127.336053,36.610788],[127.337207,36.609919])));
+ assert.ok(stroke.length<network.renderGeometry.length/2);
+ for(const no of ['111','575','81','1001','1166','1926']){
+  const train=model.trains.find(item=>String(item.no)===no);
+  const raw=trainDisplayRoute(model,train),display=passengerTrainRoute(model,train);
+  assert.deepEqual(display.paths.map(p=>p.map(x=>x.coord)),raw.paths.map(p=>p.map(x=>x.coord)),no);
+  for(const path of display.visiblePaths)for(let i=1;i<path.length;i++){
+   const a=[path[i-1].coord.lon,path[i-1].coord.lat],b=[path[i].coord.lon,path[i].coord.lat];
+   if(a.join()!==b.join())assert.ok(edges.has(key(a,b)),no);
+  }
+ }
+ assert.deepEqual([network.geometry,network.routingGeometry].map(value=>JSON.stringify(value)),baseline);
 });

@@ -45,15 +45,21 @@ export function prepareTrainMotion(route,snapshot){
    if(path!==from.path){
     const before=vertices.at(-1)?.coord,after=section[0]?.coord;
     if(!route.junctions?.some(gap=>gap.allowPositionOnEitherSide&&gap.anchors[1].lon===before?.lon&&gap.anchors[1].lat===before?.lat&&gap.anchors[2].lon===after?.lon&&gap.anchors[2].lat===after?.lat))return null;
-    section[0]={...section[0],unconfirmedEdge:true};
+    section[0]={...section[0],displayEdge:undefined,unconfirmedEdge:true};
    }
    vertices.push(...section);
   }
   const points=vertices.map(point=>point.coord),unconfirmed=vertices.map(point=>Boolean(point.unconfirmedEdge));
   const projected=points.map(point=>mercatorPoint(point,0));
+  const display=vertices.map(({displayEdge})=>{
+   if(!displayEdge)return null;
+   const samples=displayEdge.map(point=>mercatorPoint(point,0)),lengths=[0];
+   for(let i=1;i<samples.length;i++)lengths.push(lengths.at(-1)+Math.hypot(samples[i].x-samples[i-1].x,samples[i].y-samples[i-1].y));
+   return {samples,lengths};
+  });
   const lengths=[0];
   for(let i=1;i<points.length;i++)lengths.push(lengths.at(-1)+distance(points[i-1],points[i]));
-  return points.length>1&&(route.allowEstimatedMotion||lengths.at(-1)>0)?{points,projected,lengths,unconfirmed,allowEstimated:route.allowEstimatedMotion}:null;
+  return points.length>1&&(route.allowEstimatedMotion||lengths.at(-1)>0)?{points,projected,display,lengths,unconfirmed,allowEstimated:route.allowEstimatedMotion}:null;
  });
  const disconnectedStops=anchors.map(anchor=>{
   if(!anchor||anchor.incoming.path===anchor.outgoing.path)return false;
@@ -82,9 +88,17 @@ export function trainMotionAt(motion,time,phase='running'){
    if(leg.lengths[mid]<=target)lo=mid;else hi=mid;
   }
   const fraction=(target-leg.lengths[lo])/(leg.lengths[hi]-leg.lengths[lo]||1);
-  const p=leg.projected[lo],q=leg.projected[hi];
-  const position=fraction===0?leg.points[lo]:fraction===1?leg.points[hi]:
-   mercatorCoordinate({x:p.x+(q.x-p.x)*fraction,y:p.y+(q.y-p.y)*fraction},0);
+  let p=leg.projected[lo],q=leg.projected[hi],visualFraction=fraction;
+  const visual=leg.display[hi];
+  if(visual){
+   const offset=fraction*visual.lengths.at(-1);
+   const next=visual.lengths.findIndex((length,i)=>i>0&&length>=offset);
+   const end=next<1?visual.samples.length-1:next;
+   p=visual.samples[end-1];q=visual.samples[end];
+   visualFraction=(offset-visual.lengths[end-1])/(visual.lengths[end]-visual.lengths[end-1]||1);
+  }
+  const position=!visual&&fraction===0?leg.points[lo]:!visual&&fraction===1?leg.points[hi]:
+   mercatorCoordinate({x:p.x+(q.x-p.x)*visualFraction,y:p.y+(q.y-p.y)*visualFraction},0);
   if(leg.allowEstimated||!leg.unconfirmed[hi])coord={...position,estimated:Boolean(leg.unconfirmed[hi]),
    heading:Math.atan2(q.y-p.y,q.x-p.x)*180/Math.PI};
  }

@@ -1,5 +1,5 @@
 import {buildStationLayouts,connectedStationLanes} from './station-layouts.js';
-import {busanTerminalLead,gumiStationLead,cheonanServiceApproach,jiksanDisplayTracks,suwonThroughTrack,seoulCityHighSpeedPath,stationTrackLimit,stationTrackProjection,jeollaGuiApproach,railLayers,suncheonByeollyangPath,suncheonNamgwangyangPath,suncheonDisplayTracks} from './rail-infrastructure.js';
+import {createRailDisplayLayer,railDisplayStroke,passengerConnectorTracks,busanTerminalLead,gumiStationLead,cheonanServiceApproach,jiksanDisplayTracks,suwonThroughTrack,seoulCityHighSpeedPath,stationTrackLimit,stationTrackProjection,jeollaGuiApproach,railLayers,suncheonByeollyangPath,suncheonNamgwangyangPath,suncheonDisplayTracks} from './rail-infrastructure.js';
 import {addDays,kstDate} from './model.js';
 import {operationPosition,operationSnapshot} from './operations.js';
 import {railServiceDate} from './railway-time.js';
@@ -600,6 +600,73 @@ function removeUnsupportedTurns(path,source){
  }
 }
 
+const passengerLayers=new WeakMap();
+
+function passengerLayer(model){
+ let state=passengerLayers.get(model);
+ if(state)return state;
+ const network=buildRailNetwork(model),raw=sourceEdges(network,true);
+ const layer=createRailDisplayLayer(),routes=new WeakMap();
+ for(const path of passengerConnectorTracks(network.geometry))layer.add(path,{family:'junction'});
+ state={layer,routes,stroke:null,strokeLength:-1};
+ passengerLayers.set(model,state);
+ state.adapt=route=>{
+  if(routes.has(route))return routes.get(route);
+  const motionPaths=[],visiblePaths=[];
+  for(const path of route.paths){
+   if(!path.length)continue;
+   const motion=path.map(point=>({...point})),visible=[path[0]];
+   let start=0;
+   for(let i=1;i<path.length;i++){
+    const point=path[i],coord=point.coord;
+    const junction=(raw.neighbors.get(coordKey(coord))?.length||0)>2;
+    const change=i+1<path.length&&Boolean(point.unconfirmedEdge)!==Boolean(path[i+1].unconfirmedEdge);
+    if(i!==path.length-1&&!point.name&&!junction&&!change)continue;
+    const segment=path.slice(start,i+1);
+    const ends=[segment[0].name,segment.at(-1).name].sort();
+    const common=layer.add(segment.map(({coord})=>[coord.lon,coord.lat]),{
+     family:ends.join('|'),estimated:segment.slice(1).some(value=>value.unconfirmedEdge),
+    });
+    const edges=common?.edges();
+    if(edges)edges.forEach((edge,j)=>motion[start+j+1].displayEdge=edge.map(([lon,lat])=>({lon,lat})));
+    if(common)visible.push(...common.points.slice(1).map(([lon,lat])=>({coord:{lon,lat}})));
+    else visible.push(...segment.slice(1));
+    start=i;
+   }
+   motionPaths.push(motion);
+   visiblePaths.push(visible);
+  }
+  const value={...route,paths:motionPaths,visiblePaths};
+  routes.set(route,value);
+  return value;
+ };
+ // Seed once per distinct service geometry, in timetable order. The route
+ // adapter also registers unusual or revised services when they appear.
+ const signatures=new Set();
+ for(const train of model.trains){
+  const key=JSON.stringify([train.grade,train.line,train.stops.map(stop=>[
+   stop.s,stop.geoKey,Boolean(stop.arr||stop.dep),model.data.isPass?.(train,stop.s),model.data.platform?.(train.no,stop.s),
+  ])]);
+  if(signatures.has(key))continue;
+  signatures.add(key);
+  state.adapt(trainDisplayRoute(model,train));
+ }
+ return state;
+}
+
+export function passengerDisplayGeometry(model){
+ const state=passengerLayer(model);
+ if(state.strokeLength!==state.layer.paths.length){
+  state.stroke=railDisplayStroke(state.layer.paths);
+  state.strokeLength=state.layer.paths.length;
+ }
+ return state.stroke;
+}
+
+export function passengerTrainRoute(model,train){
+ return passengerLayer(model).adapt(trainDisplayRoute(model,train));
+}
+
 export function trainDisplayRoute(model,train){return trainTrackRoute(model,train,true);}
 
 export function trainTrackRoute(model,train,display=false){
@@ -908,7 +975,7 @@ export function mountRailMap(host,options){
  const attr=(element,name,value)=>{if(element.getAttribute(name)!==value)element.setAttribute(name,value);};
  const screen=(coord,center,width,height)=>{const p=mercatorPoint(coord,state.zoom);return {x:p.x-center.x+width/2,y:p.y-center.y+height/2};};
  const geometry=()=>{
-  const source=state.network.renderGeometry||state.network.geometry;
+  const source=options.displayGeometry?.()||state.network.renderGeometry||state.network.geometry;
   if(geometrySource!==source){
    geometrySource=source;
    projectedGeometry=(source||[]).filter(path=>path.length>1).map(path=>{
@@ -975,7 +1042,7 @@ export function mountRailMap(host,options){
 
   // Draw rails, stops and markers directly in viewport pixels. Do not
   // leave the rail layer on a separately transformed camera.
-  if(staticDirty||!cachedView||cachedView.zoom!==state.zoom||
+  if(staticDirty||!cachedView||state.settings.tracks&&options.displayGeometry&&geometrySource!==options.displayGeometry()||cachedView.zoom!==state.zoom||
      cachedView.width!==width||cachedView.height!==height||
      Math.hypot(cachedView.center.x-viewCenter.x,cachedView.center.y-viewCenter.y)>=.35){
   cachedView={center:viewCenter,zoom:state.zoom,width,height};
@@ -984,7 +1051,7 @@ export function mountRailMap(host,options){
   const bounds={left:-pad,top:-pad,right:width+pad,bottom:height+pad};
   const project=coord=>screen(coord,center,width,height);
   const selectedJunctions=state.junctions||[];
-  const layouts=state.settings.tracks&&state.zoom>=17?stationLayouts(state.network):null;
+  const layouts=!options.displayGeometry&&state.settings.tracks&&state.zoom>=17?stationLayouts(state.network):null;
   if(layouts){
    const platforms=[];
    for(const station of state.network.stations){

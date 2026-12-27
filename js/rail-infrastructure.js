@@ -321,3 +321,97 @@ export function busanTerminalLead(latest){
  const anchor=end>start&&stationTrackProjection([129.044823,35.120745],track[end-1],track[end],220)?.point;
  return anchor?[...track.slice(start,end),anchor]:null;
 }
+
+// A display corridor never invents an endpoint. Different station anchors
+// and exact junction vertices remain separate, even when the paths are close.
+export function createRailDisplayLayer({mergeParallel=true}={}){
+ const groups=new Map(),paths=[];
+ const pointId=point=>point.join(',');
+ const distance=(a,b)=>Math.hypot((a[0]-b[0])*Math.cos((a[1]+b[1])*Math.PI/360),a[1]-b[1]);
+ const interpolate=(a,b,t)=>a.map((value,i)=>value+(b[i]-value)*t);
+ function measure(points){
+  const lengths=[0];
+  for(let i=1;i<points.length;i++)lengths.push(lengths.at(-1)+distance(points[i-1],points[i]));
+  return {points,lengths,total:lengths.at(-1)};
+ }
+ function at(path,offset){
+  if(offset<=0)return path.points[0];
+  if(offset>=path.total)return path.points.at(-1);
+  let low=0,high=path.points.length-1;
+  while(high-low>1){
+   const mid=(low+high)>>1;
+   if(path.lengths[mid]<=offset)low=mid;else high=mid;
+  }
+  return interpolate(path.points[low],path.points[high],(offset-path.lengths[low])/(path.lengths[high]-path.lengths[low]||1));
+ }
+ function close(a,b){
+  if(Math.abs(a.total-b.total)>.0003)return false;
+  const limit=.00026;
+  return [a,b].every((path,i)=>{
+   const other=i?a:b;
+   return path.points.every((point,j)=>distance(point,at(other,path.lengths[j]/path.total*other.total))<=limit);
+  });
+ }
+ function add(points,{family='',estimated=false}={}){
+  if(points.length<2)return null;
+  const a=pointId(points[0]),b=pointId(points.at(-1)),reverse=a>b;
+  const oriented=reverse?[...points].reverse():points;
+  const raw=measure(oriented);
+  if(!raw.total)return null;
+  const exact=oriented.map(pointId).join(';');
+  const key=JSON.stringify([family,estimated,reverse?b:a,reverse?a:b]);
+  let group=groups.get(key);
+  if(!group){group=[];groups.set(key,group);}
+  let common=group.find(path=>path.exact===exact||(mergeParallel&&!estimated&&a!==b&&close(raw,path)));
+  if(!common){
+   common={...raw,id:JSON.stringify([key,exact]),exact};
+   group.push(common);
+   paths.push(common.points);
+  }
+  return {id:common.id,points:reverse?[...common.points].reverse():common.points,
+   edges:()=>{
+    // When both paths are already identical, motion can use its existing
+    // interpolation without a second distance calculation.
+    if(common.exact===exact)return null;
+    const sections=raw.lengths.slice(1).map((end,i)=>{
+     const start=raw.lengths[i]/raw.total*common.total,finish=end/raw.total*common.total;
+     return [at(common,start),...common.points.filter((_,j)=>common.lengths[j]>start&&common.lengths[j]<finish),at(common,finish)];
+    });
+    return reverse?sections.reverse().map(section=>section.reverse()):sections;
+   }};
+ }
+ return {add,paths};
+}
+
+export function railDisplayStroke(paths){
+ const edges=new Set(),result=[];
+ for(const path of paths){
+  let section=[];
+  for(let i=1;i<path.length;i++){
+   const a=path[i-1],b=path[i],ka=a.join(','),kb=b.join(',');
+   if(ka===kb)continue;
+   const key=ka<kb?`${ka}|${kb}`:`${kb}|${ka}`;
+   if(edges.has(key)){
+    if(section.length)result.push(section);
+    section=[];
+    continue;
+   }
+   edges.add(key);
+   if(!section.length)section.push(a);
+   section.push(b);
+  }
+  if(section.length)result.push(section);
+ }
+ return result;
+}
+
+// The Jochiwon approach and Osong-side turnout are through connections
+// in the save even when a timetable version does not enumerate both branches.
+export function passengerConnectorTracks(geometry){
+ const endpoints=new Set([
+  '127.261872,36.506932|127.296213,36.603682',
+  '127.294524,36.601006|127.363858,36.624828',
+  '127.325964,36.610363|127.340995,36.607387',
+ ]);
+ return geometry.filter(path=>endpoints.has([path[0].join(','),path.at(-1).join(',')].sort().join('|')));
+}

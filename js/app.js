@@ -16,7 +16,7 @@ import {seatsView} from './seats-view.js';
 import {openStationPicker} from './station-picker.js';
 import {previewPass,travelBoard} from './travel-tools.js';
 import {openOperation,operationSnapshot} from './operations.js';
-import {activeTrainMarkers,buildRailNetwork,mountRailMap,trainRunQuery,trainSnapshotAt,trainDisplayRoute} from './rail-map.js';
+import {activeTrainMarkers,buildRailNetwork,mountRailMap,trainRunQuery,trainSnapshotAt,trainDisplayRoute,passengerDisplayGeometry,passengerTrainRoute} from './rail-map.js';
 import {bindTrainFollow,prepareTrainMotion,trainMotionAt} from './rail-map-motion.js';
 import {mapSettingsView,railMapView,trainMapSheetView,updateTrainMapCard} from './rail-map-view.js';
 import {ticketsView,ticketsCSV} from './tickets.js';
@@ -374,9 +374,10 @@ function railMapPage(){
  const saved=railMapFocus?null:rememberedRailView;
  let selection=null,tracking='off',listHidden=false,listExpanded=false,allMarkers=[],frame=0,timer=0;
  let cancelFollowPress=()=>{},position=null,visibleHeight=host.clientHeight;
- const routeFor=train=>trainDisplayRoute(model,train);
+ const stationDetail=Boolean(railMapFocus);
+ const routeFor=train=>stationDetail?trainDisplayRoute(model,train):passengerTrainRoute(model,train);
  const controller=mountRailMap(host,{
-  network,center:railMapFocus||saved?.center,zoom:railMapFocus?9:saved?.zoom||6,settings:mapSettings,
+  network,displayGeometry:stationDetail?null:()=>passengerDisplayGeometry(model),center:railMapFocus||saved?.center,zoom:railMapFocus?9:saved?.zoom||6,settings:mapSettings,
   visibleHeight:()=>visibleHeight,
   onStation:openStationMap,onPan:()=>{if(tracking==='follow')setTracking('off');},
   onTrain:key=>selectTrain(model.byKey.get(key),allMarkers.find(marker=>marker.key===key))
@@ -442,7 +443,7 @@ function railMapPage(){
  }
  function setLayers(){
   const route=mapSettings.selectedTrain&&selection?.route;
-  controller.update({hasSelection:Boolean(selection),paths:route?.paths||[],junctions:route?.junctions||[],selectedStops:route?.waypoints.filter(point=>point.stop)||[],selectedColor:selection?.color});
+  controller.update({hasSelection:Boolean(selection),paths:route?.visiblePaths||route?.paths||[],junctions:route?.junctions||[],selectedStops:route?.waypoints.filter(point=>point.stop)||[],selectedColor:selection?.color});
  }
  function clearSelection(){
   if(tracking==='locked')return;
