@@ -757,7 +757,7 @@ test('all displayed station icons are attached to a drawn rail near the station'
  const {stations}=buildRailNetwork(model);
  // Unresolved stops from the legacy coordinate/visible rail mismatch audit;
  // these are tracked explicitly and must not grow or silently pass.
- const unresolvedPassenger=new Set(['송림','평강','숙천','신양','양덕','혜산']);
+ const unresolvedPassenger=new Set(['평강','숙천','혜산']);
  const intentionallyUnshown=new Set(['수안읍','신계읍','이천읍','화천','성천']);
  const excluded=new Set([...unresolvedPassenger,...intentionallyUnshown]);
  const missing=new Set();
@@ -809,7 +809,7 @@ test('all displayed station icons are attached to a drawn rail near the station'
 test('verified current game station IDs retain passenger markers even with a legacy approach anchor',async()=>{
  const {passengerDisplayStationCoordinate}=await import('../js/rail-map.js');
  const {stationTrackProjection}=await import('../js/rail-infrastructure.js');
- const records=[['동림','1125900079333378'],['문덕','1125900079071234'],['평원','1125900078678020'],['사리원','1125900079988738'],['서흥','1125900080644098'],['평산','1125900081037314']];
+ const records=[['동림','1125900079333378'],['문덕','1125900079071234'],['평원','1125900078678020'],['사리원','1125900079988738'],['서흥','1125900080644098'],['평산','1125900081037314'],['송림','1125900081168386'],['신양','1125900082216962'],['양덕','1125900081954818']];
  const currentRoutes=JSON.parse(fs.readFileSync(path.join(sourceRoot,'data/nimbi_ingame_line_routes.json'),'utf8')).lines;
  const network=buildRailNetwork(model),paths=passengerDisplayGeometry(model);
  for(const [name,id] of records){
@@ -824,4 +824,20 @@ test('verified current game station IDs retain passenger markers even with a leg
   assert.ok(paths.some(p=>p.slice(1).some((b,i)=>stationTrackProjection([point.lon,point.lat],p[i],b,.02))),name);
   assert.equal(JSON.stringify(station.coord),original);
  }
+});
+
+test('both Songrim service stations retain distinct current-game identities and visible markers',async()=>{
+ const {passengerDisplayStationCoordinate}=await import('../js/rail-map.js');
+ const network=buildRailNetwork(model);
+ const main=network.stationByName.get('송림'),branch=network.stationByName.get('송림(녕원선)');
+ const mainGame=model.data.latestMap.stations.find(s=>s.id==='1125900081168386');
+ const branchGame=model.data.latestMap.stations.find(s=>s.id==='1125900081561602');
+ const currentRoutes=JSON.parse(fs.readFileSync(path.join(sourceRoot,'data/nimbi_ingame_line_routes.json'),'utf8')).lines;
+ assert.ok(currentRoutes.some(line=>line.stations.some(s=>s.id===mainGame.id)&&line.stations.some(s=>s.id===branchGame.id)));
+ assert.ok(main.stopping&&branch.stopping);
+ const a=passengerDisplayStationCoordinate(model,main),b=passengerDisplayStationCoordinate(model,branch);
+ assert.ok(a&&b);
+ assert.ok(Math.hypot((a.lon-mainGame.lon)*89000,(a.lat-mainGame.lat)*111000)<30);
+ assert.ok(Math.hypot((b.lon-branchGame.lon)*89000,(b.lat-branchGame.lat)*111000)<100);
+ assert.ok(Math.hypot(a.lon-b.lon,a.lat-b.lat)>0.5);
 });

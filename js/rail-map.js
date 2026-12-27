@@ -724,6 +724,10 @@ const reviewedPassengerStationIds=new Map([
  ['사리원','1125900079988738'],
  ['서흥','1125900080644098'],
  ['평산','1125900081037314'],
+ // The timetable distinguishes 송림(녕원선), which remains on its own corridor.
+ ['송림','1125900081168386'],
+ ['신양','1125900082216962'],
+ ['양덕','1125900081954818'],
 ]);
 export function passengerDisplayStationCoordinate(model,station,trackAnchor){
  const overview=passengerOverview(model);
