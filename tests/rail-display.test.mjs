@@ -42,3 +42,10 @@ test('marker follows the representative curve using the original travelled dista
  assert.ok(Math.abs(position.lon-mid[0])<1e-6&&Math.abs(position.lat-mid[1])<1e-6);
  assert.equal(trainMotionAt(physical,30000).coord.lat,36);
 });
+
+test('zoom simplification keeps existing branch anchors, endpoints and large bends',async()=>{
+ const {simplifyRailStroke}=await import('../js/rail-junctions.js');
+ const points=[{x:0,y:0},{x:2,y:.05},{x:4,y:0,fixed:true},{x:5,y:.77},{x:8,y:3},{x:11,y:1}];
+ assert.deepEqual(simplifyRailStroke(points,.25),[points[0],points[2],points[4],points[5]]);
+ assert.deepEqual(simplifyRailStroke(points,0),points);
+});

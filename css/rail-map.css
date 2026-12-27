@@ -228,3 +228,7 @@ body[data-screen="rail-map"] main{height:100%;overflow:hidden}
 
 .rail-platform-estimate{fill:none;pointer-events:none;stroke-linecap:butt;vector-effect:non-scaling-stroke}
 .rail-platform-estimate{stroke:#d49a48;stroke-width:6px;opacity:.65}
+
+.rail-passenger-display .rail-source-track{stroke:#4d82aa;stroke-width:1.85px;opacity:.86}
+.rail-passenger-display .rail-map-overlay:has(.rail-selected-path) .rail-source-track{opacity:.38}
+.rail-passenger-display .rail-station:not(.rail-route-stop) circle{stroke:#5288ad;stroke-width:1.6}

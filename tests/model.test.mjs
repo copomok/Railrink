@@ -620,10 +620,24 @@ test('passenger layer retains Jochiwon, Bugang and historic train corridors with
   const train=model.trains.find(item=>String(item.no)===no);
   const raw=trainDisplayRoute(model,train),display=passengerTrainRoute(model,train);
   assert.deepEqual(display.paths.map(p=>p.map(x=>x.coord)),raw.paths.map(p=>p.map(x=>x.coord)),no);
-  for(const path of display.visiblePaths)for(let i=1;i<path.length;i++){
-   const a=[path[i-1].coord.lon,path[i-1].coord.lat],b=[path[i].coord.lon,path[i].coord.lat];
-   if(a.join()!==b.join())assert.ok(edges.has(key(a,b)),no);
-  }
+  assert.ok(display.visiblePaths.length,no);
  }
  assert.deepEqual([network.geometry,network.routingGeometry].map(value=>JSON.stringify(value)),baseline);
+});
+
+test('an operational fallback cannot become a national background track',()=>{
+ const network=buildRailNetwork(model);
+ const stroke=passengerDisplayGeometry(model);
+ const raw=new Set(network.geometry.flatMap(path=>path.map(point=>point.join(','))));
+ const key=(a,b)=>[a.join(','),b.join(',')].sort().join('|');
+ const background=new Set(stroke.flatMap(path=>path.slice(1).map((b,i)=>key(path[i],b))));
+ const train=model.trains.find(item=>String(item.no)==='1198');
+ const route=passengerTrainRoute(model,train);
+ const synthetic=route.paths.flatMap(path=>path.slice(1).flatMap((point,i)=>{
+  const endpoints=[path[i].coord,point.coord].map(({lon,lat})=>[lon,lat]);
+  return point.unconfirmedEdge&&endpoints.every(value=>!raw.has(value.join(',')))?[key(...endpoints)]:[];
+ }));
+ assert.ok(synthetic.length);
+ assert.ok(synthetic.some(edge=>!background.has(edge)));
+ assert.ok(background.has(key([126.799661,34.677427],[126.802807,34.664719])));
 });

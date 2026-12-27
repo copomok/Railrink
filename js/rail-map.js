@@ -3,7 +3,7 @@ import {createRailDisplayLayer,railDisplayStroke,passengerConnectorTracks,busanT
 import {addDays,kstDate} from './model.js';
 import {operationPosition,operationSnapshot} from './operations.js';
 import {railServiceDate} from './railway-time.js';
-import {clippedRailPath,estimatedBaseJunctions,junctionCommand,junctionSourceVersion,selectedRoutePath} from './rail-junctions.js';
+import {clippedRailPath,simplifyRailStroke,estimatedBaseJunctions,junctionCommand,junctionSourceVersion,selectedRoutePath} from './rail-junctions.js';
 
 const networkCache=new WeakMap(),routingGraphCache=new WeakMap(),stationRouteCache=new WeakMap(),sourceEdgeCache=new WeakMap(),trainRouteCache=new WeakMap(),displayRouteCache=new WeakMap();
 const validCoord=value=>value&&Number.isFinite(+value.lat)&&Number.isFinite(+value.lon)&&Math.abs(+value.lat)<=85&&Math.abs(+value.lon)<=180;
@@ -608,7 +608,14 @@ function passengerLayer(model){
  const network=buildRailNetwork(model),raw=sourceEdges(network,true);
  const layer=createRailDisplayLayer(),routes=new WeakMap();
  for(const path of passengerConnectorTracks(network.geometry))layer.add(path,{family:'junction'});
- state={layer,routes,stroke:null,strokeLength:-1};
+ // These are individually reviewed background repairs, independent of the
+ // timetable fallback used to keep an individual train moving on the map.
+ const reviewed=[...jiksanDisplayTracks(model.data.latestMap)];
+ const suncheon=suncheonByeollyangPath(model.data.latestMap);
+ if(suncheon)reviewed.push(suncheon);
+ if(network.jakcheonGangjin)reviewed.push(network.jakcheonGangjin.map(({lon,lat})=>[lon,lat]));
+ const topology=network.topologyGeometry;
+ state={layer,routes,reviewed,topology,stroke:null,strokeLength:-1};
  passengerLayers.set(model,state);
  state.adapt=route=>{
   if(routes.has(route))return routes.get(route);
@@ -616,17 +623,18 @@ function passengerLayer(model){
   for(const path of route.paths){
    if(!path.length)continue;
    const motion=path.map(point=>({...point})),visible=[path[0]];
+   const backed=path.map((point,i)=>i>0&&!point.unconfirmedEdge&&supportedSourceEdge(raw,path[i-1].coord,point.coord));
    let start=0;
    for(let i=1;i<path.length;i++){
     const point=path[i],coord=point.coord;
     const junction=(raw.neighbors.get(coordKey(coord))?.length||0)>2;
-    const change=i+1<path.length&&Boolean(point.unconfirmedEdge)!==Boolean(path[i+1].unconfirmedEdge);
+    const change=i+1<path.length&&backed[i]!==backed[i+1];
     if(i!==path.length-1&&!point.name&&!junction&&!change)continue;
     const segment=path.slice(start,i+1);
     const ends=[segment[0].name,segment.at(-1).name].sort();
-    const common=layer.add(segment.map(({coord})=>[coord.lon,coord.lat]),{
-     family:ends.join('|'),estimated:segment.slice(1).some(value=>value.unconfirmedEdge),
-    });
+    const common=backed[i]?layer.add(segment.map(({coord})=>[coord.lon,coord.lat]),{
+     family:ends.join('|'),
+    }):null;
     const edges=common?.edges();
     if(edges)edges.forEach((edge,j)=>motion[start+j+1].displayEdge=edge.map(([lon,lat])=>({lon,lat})));
     if(common)visible.push(...common.points.slice(1).map(([lon,lat])=>({coord:{lon,lat}})));
@@ -657,7 +665,7 @@ function passengerLayer(model){
 export function passengerDisplayGeometry(model){
  const state=passengerLayer(model);
  if(state.strokeLength!==state.layer.paths.length){
-  state.stroke=railDisplayStroke(state.layer.paths);
+  state.stroke=railDisplayStroke([...state.layer.paths,...state.topology,...state.reviewed]);
   state.strokeLength=state.layer.paths.length;
  }
  return state.stroke;
@@ -960,7 +968,9 @@ const clampMapZoom=zoom=>Math.max(5,Math.min(MAX_MAP_ZOOM,zoom));
 
 export function mountRailMap(host,options){
  let state={center:options.center||{lat:36.1,lon:127.8},zoom:clampMapZoom(options.zoom||6),network:options.network,paths:options.paths||[],selectedStops:options.selectedStops||[],selectedColor:options.selectedColor,markers:options.markers||[],settings:{tracks:true,stationNames:true,background:true,...options.settings}};
- host.classList.add('rail-map-engine');host.innerHTML='<div class="rail-map-tiles" aria-hidden="true"></div><svg class="rail-map-overlay" preserveAspectRatio="none" role="group" aria-label="NIMBIRAIL 철도 지도"></svg><div class="rail-map-controls"><button type="button" data-map-zoom="in" aria-label="지도 확대">＋</button><button type="button" data-map-zoom="out" aria-label="지도 축소">−</button><button type="button" data-map-home aria-label="전국 보기">⌾</button></div><span class="rail-map-scale"></span><a class="rail-map-attribution" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>';
+ host.classList.add('rail-map-engine');
+ host.classList.toggle('rail-passenger-display',Boolean(options.displayGeometry));
+ host.innerHTML='<div class="rail-map-tiles" aria-hidden="true"></div><svg class="rail-map-overlay" preserveAspectRatio="none" role="group" aria-label="NIMBIRAIL 철도 지도"></svg><div class="rail-map-controls"><button type="button" data-map-zoom="in" aria-label="지도 확대">＋</button><button type="button" data-map-zoom="out" aria-label="지도 축소">−</button><button type="button" data-map-home aria-label="전국 보기">⌾</button></div><span class="rail-map-scale"></span><a class="rail-map-attribution" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>';
  const tiles=host.querySelector('.rail-map-tiles'),svg=host.querySelector('.rail-map-overlay'),scale=host.querySelector('.rail-map-scale');
  svg.innerHTML='<g class="rail-map-static"></g><g class="rail-map-trains"></g>';
  const staticLayer=svg.firstElementChild,trainLayer=svg.lastElementChild,markerNodes=new Map();
@@ -978,15 +988,24 @@ export function mountRailMap(host,options){
   const source=options.displayGeometry?.()||state.network.renderGeometry||state.network.geometry;
   if(geometrySource!==source){
    geometrySource=source;
+   const fixed=new Set(state.network.stations.map(station=>coordKey(station.coord)));
+   if(options.displayGeometry){
+    const seen=new Set();
+    for(const path of source||[])for(const coord of path){
+     const key=coord.join(',');
+     if(seen.has(key))fixed.add(key);
+     seen.add(key);
+    }
+   }
    projectedGeometry=(source||[]).filter(path=>path.length>1).map(path=>{
     let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
     const points=path.map(([lon,lat])=>{
      const point=mercatorPoint({lat,lon},0);
      left=Math.min(left,point.x);right=Math.max(right,point.x);
      top=Math.min(top,point.y);bottom=Math.max(bottom,point.y);
-     return point;
+     return options.displayGeometry?{...point,fixed:fixed.has(`${lon},${lat}`)}:point;
     });
-    return {left,right,top,bottom,points};
+    return {left,right,top,bottom,points,strokeZoom:null,stroke:points};
    });
   }
   return projectedGeometry;
@@ -1076,9 +1095,13 @@ export function mountRailMap(host,options){
    const commands=[];
    for(const path of geometry()){
     if(path.right<left||path.left>right||path.bottom<top||path.top>bottom)continue;
-    commands.push(clippedRailPath(path.points.map(point=>({x:point.x*worldScale-center.x+width/2,y:point.y*worldScale-center.y+height/2})),bounds));
+    if(options.displayGeometry&&path.strokeZoom!==state.zoom){
+     path.stroke=simplifyRailStroke(path.points,(state.zoom<14?.55:.28)/worldScale);
+     path.strokeZoom=state.zoom;
+    }
+    commands.push(clippedRailPath(path.stroke.map(point=>({x:point.x*worldScale-center.x+width/2,y:point.y*worldScale-center.y+height/2})),bounds));
    }
-   if(state.network.source?.sourceVersion===junctionSourceVersion){
+   if(!options.displayGeometry&&state.network.source?.sourceVersion===junctionSourceVersion){
     const keyFor=({anchors})=>edgeKey(coordKey(anchors[1]),coordKey(anchors[2]));
     const drawnKeys=new Set(selectedJunctions.map(keyFor));
     for(const junction of estimatedBaseJunctions){
@@ -1269,5 +1292,5 @@ export function mountRailMap(host,options){
  },
  update(next){
   for(const key of ['paths','junctions','selectedStops','selectedColor','nextStop','closure','settings'])if(key in next&&next[key]!==state[key])staticDirty=true;
-  state={...state,...next,settings:{...state.settings,...next.settings}};schedule();},focus(coord,zoom=Math.max(state.zoom,9)){if(validCoord(coord)){state.center={lat:+coord.lat,lon:+coord.lon};state.zoom=clampMapZoom(zoom);schedule();}},fit(coords,padding={top:70,right:40,bottom:175,left:40}){const valid=coords.filter(validCoord);if(!valid.length)return;const base=valid.map(coord=>mercatorPoint(coord,0)),minX=Math.min(...base.map(point=>point.x)),maxX=Math.max(...base.map(point=>point.x)),minY=Math.min(...base.map(point=>point.y)),maxY=Math.max(...base.map(point=>point.y)),width=Math.max(120,host.clientWidth-padding.left-padding.right),height=Math.max(120,host.clientHeight-padding.top-padding.bottom),zoom=Math.max(5,Math.min(11,Math.floor(Math.log2(Math.min(width/Math.max(.000001,maxX-minX),height/Math.max(.000001,maxY-minY))))));state.zoom=zoom;state.center=mercatorCoordinate({x:(minX+maxX)/2*2**zoom+(padding.right-padding.left)/2,y:(minY+maxY)/2*2**zoom+(padding.bottom-padding.top)/2},zoom);schedule();},destroy(){destroyed=true;cancelAnimationFrame(frame);observer.disconnect();host.innerHTML='';host.classList.remove('rail-map-engine');}};
+  state={...state,...next,settings:{...state.settings,...next.settings}};schedule();},focus(coord,zoom=Math.max(state.zoom,9)){if(validCoord(coord)){state.center={lat:+coord.lat,lon:+coord.lon};state.zoom=clampMapZoom(zoom);schedule();}},fit(coords,padding={top:70,right:40,bottom:175,left:40}){const valid=coords.filter(validCoord);if(!valid.length)return;const base=valid.map(coord=>mercatorPoint(coord,0)),minX=Math.min(...base.map(point=>point.x)),maxX=Math.max(...base.map(point=>point.x)),minY=Math.min(...base.map(point=>point.y)),maxY=Math.max(...base.map(point=>point.y)),width=Math.max(120,host.clientWidth-padding.left-padding.right),height=Math.max(120,host.clientHeight-padding.top-padding.bottom),zoom=Math.max(5,Math.min(11,Math.floor(Math.log2(Math.min(width/Math.max(.000001,maxX-minX),height/Math.max(.000001,maxY-minY))))));state.zoom=zoom;state.center=mercatorCoordinate({x:(minX+maxX)/2*2**zoom+(padding.right-padding.left)/2,y:(minY+maxY)/2*2**zoom+(padding.bottom-padding.top)/2},zoom);schedule();},destroy(){destroyed=true;cancelAnimationFrame(frame);observer.disconnect();host.innerHTML='';host.classList.remove('rail-map-engine','rail-passenger-display');}};
 }

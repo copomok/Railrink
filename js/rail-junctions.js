@@ -104,3 +104,33 @@ function clipSegment(a,b,{left,top,right,bottom}){
  if(start>=end)return null;
  return [{x:a.x+start*dx,y:a.y+start*dy},{x:a.x+end*dx,y:a.y+end*dy}];
 }
+
+// Reduce drawing points at the current scale while keeping the topology
+// already established by each path. Coordinates are never moved.
+export function simplifyRailStroke(points,tolerance){
+ if(points.length<3||tolerance<=0)return points;
+ const keep=new Set([0,points.length-1]);
+ const spans=[];
+ let start=0;
+ for(let i=1;i<points.length;i++){
+  if(i!==points.length-1&&!points[i].fixed)continue;
+  keep.add(i);
+  if(i-start>1)spans.push([start,i]);
+  start=i;
+ }
+ while(spans.length){
+  const [first,last]=spans.pop(),a=points[first],b=points[last];
+  const dx=b.x-a.x,dy=b.y-a.y,length=dx*dx+dy*dy;
+  let farthest=-1,error=tolerance*tolerance;
+  for(let i=first+1;i<last;i++){
+   const x=points[i].x-a.x,y=points[i].y-a.y;
+   const fraction=length?Math.max(0,Math.min(1,(x*dx+y*dy)/length)):0;
+   const distance=(x-dx*fraction)**2+(y-dy*fraction)**2;
+   if(distance>error){farthest=i;error=distance;}
+  }
+  if(farthest<0)continue;
+  keep.add(farthest);
+  spans.push([first,farthest],[farthest,last]);
+ }
+ return points.filter((_,i)=>keep.has(i));
+}
