@@ -220,14 +220,53 @@ export function suwonThroughTrack(latest,platform,southbound){
  return {points:[...points.slice(0,i),anchor.point,...points.slice(i)],stop:i};
 }
 
+// Complete the missing joins with a cubic whose end tangents follow
+// the two saved running tracks. Joins are display geometry only.
+function jiksanJoin(south,north){
+ const a=south.at(-1),b=north[0],before=south.at(-2),after=north[1];
+ const control=(point,neighbor,sign)=>{
+  const scale=(b[1]-a[1])/3/(neighbor[1]-point[1]);
+  return point.map((value,i)=>value+sign*(neighbor[i]-value)*scale);
+ };
+ const c=control(a,before,1),d=control(b,after,-1);
+ return Array.from({length:13},(_,i)=>{
+  const t=i/12,u=1-t;
+  return a.map((value,j)=>u**3*value+3*u*u*t*c[j]+3*u*t*t*d[j]+t**3*b[j]);
+ });
+}
+
+function jiksanTracks(latest,southbound,highSpeed){
+ if(latest?.source?.sha256!==suncheonSave)return null;
+ const tracks=latest.tracks;
+ const cheonan=tracks[southbound?4445:4449];
+ const south=cheonan.slice(0,highSpeed?(southbound?13:12):14);
+ const north=highSpeed?tracks[southbound?1616:1615].slice(0,southbound?9:10).reverse():
+  southbound?tracks[10144].slice(1,15).reverse():tracks[6387].slice(1,-1);
+ const junctions=[jiksanJoin(south,north)];
+ let geometry=[...south,...junctions[0].slice(1,-1),...north];
+ if(!highSpeed){
+  // Join the common north corridor before Seonghwan, past the metro diversion.
+  const continuation=(southbound?tracks[4817].slice(2,8):tracks[70].filter(([,lat])=>lat>36.9167&&lat<36.945).reverse());
+  junctions.push(jiksanJoin(north,continuation));
+  geometry=[...geometry,...junctions[1].slice(1,-1),...continuation];
+ }
+ return {geometry:geometry.reverse(),junctions};
+}
+
+export function jiksanDisplayTracks(latest){
+ return [true,false].flatMap(southbound=>[true,false].flatMap(highSpeed=>
+  jiksanTracks(latest,southbound,highSpeed)?.junctions||[]));
+}
+
 // Cheonan has three separate north approaches. The saved polylines are
 // split at the station throat, so the display route uses a common stop
 // anchor on its own approach and keeps the small joins estimated.
-export function cheonanServiceApproach(latest,other,highSpeed,southbound,base){
+export function cheonanServiceApproach(latest,other,highSpeed,southbound,base,sharedApproach=false){
  if(latest?.source?.sha256!==suncheonSave)return null;
- const north=latest.tracks[highSpeed?(southbound?1616:1615):(southbound?4445:4449)];
+ const dedicated=highSpeed&&!sharedApproach;
+ const north=latest.tracks[dedicated?(southbound?1616:1615):(southbound?4445:4449)];
  const south=latest.tracks[highSpeed?(southbound?1611:1607):(southbound?153:158)];
- const throat=highSpeed?(southbound?latest.tracks[106].slice(71,74).reverse():north.slice(19)):north.slice(0,3).reverse();
+ const throat=dedicated?(southbound?latest.tracks[106].slice(71,74).reverse():north.slice(19)):north.slice(0,3).reverse();
  const station=[127.14651,36.810076];
  const edge=throat.filter((p,i)=>!i||p.join()!==throat[i-1].join());
  const anchor=stationTrackProjection(station,edge[0],edge[1],370)?.point;
@@ -245,6 +284,14 @@ export function cheonanServiceApproach(latest,other,highSpeed,southbound,base){
   return tail.length?[anchor,...branch.filter(p=>p[1]<anchor[1]&&p[0]<127.224).slice().reverse()
    .filter((p,i,all)=>!i||p[1]<=all[i-1][1]),...tail]:null;
  }
+ if(base&&(sharedApproach&&['수영','동탄','원평'].includes(other)||!highSpeed&&other==='평택')){
+  const corridor=jiksanTracks(latest,southbound,sharedApproach)?.geometry;
+  if(!corridor)return null;
+  const entry=corridor[0];
+  const index=base.findIndex(point=>point.join()===entry.join());
+  const prefix=index>=0?base.slice(0,index):base.filter(point=>point[1]>entry[1]);
+  return [...prefix,...corridor.filter(point=>point[1]>anchor[1]),anchor];
+ }
  if(highSpeed&&['수영','동탄','원평'].includes(other)&&base){
   const first=north[0],i=base.findLastIndex(([x,y])=>Math.abs(x-first[0])<.00015&&Math.abs(y-first[1])<.00015);
   const prefix=i>=0?base.slice(0,i):base.filter(p=>p[1]>first[1]);
@@ -254,10 +301,6 @@ export function cheonanServiceApproach(latest,other,highSpeed,southbound,base){
  if(['아산','조치원'].includes(other)&&base){
   const exit=base.filter(p=>p[1]<anchor[1]-.001);
   return exit.length?[anchor,...exit]:null;
- }
- if(!highSpeed&&other==='평택'&&base){
-  const prefix=base.filter(p=>p[1]>36.879);
-  return prefix.length?[...prefix,...[...north].reverse().filter(p=>p[1]>anchor[1]),anchor]:null;
  }
  return null;
 }
