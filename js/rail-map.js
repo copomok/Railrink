@@ -615,7 +615,19 @@ function passengerLayer(model){
  if(suncheon)reviewed.push(suncheon);
  if(network.jakcheonGangjin)reviewed.push(network.jakcheonGangjin.map(({lon,lat})=>[lon,lat]));
  const topology=network.topologyGeometry;
- state={layer,routes,reviewed,topology,stroke:null,strokeLength:-1};
+ // Keep the authored line shapes where the save has only partial coverage.
+ // These sections come from the line data, not a running train's gap fill.
+ const authored=[];
+ const serviceLines=new Set(model.trains.flatMap(train=>String(train.line||'').split('·')));
+ for(const route of model.data.mainlineMap?.routes||[]){
+  if(!serviceLines.has(route.line))continue;
+  for(const [i,kind] of (route.representativeKinds||[]).entries()){
+   if(kind!=='representative'&&kind!=='route-confirmed')continue;
+   const section=route.routeSegments?.[i]||route.segments?.[i]||route.displaySegments?.[i];
+   if(section?.length>1)authored.push(representativeGeometry(section).map(({lon,lat})=>[lon,lat]));
+  }
+ }
+ state={layer,routes,reviewed,topology,authored,stroke:null,strokeLength:-1};
  passengerLayers.set(model,state);
  state.adapt=route=>{
   if(routes.has(route))return routes.get(route);
@@ -665,7 +677,7 @@ function passengerLayer(model){
 export function passengerDisplayGeometry(model){
  const state=passengerLayer(model);
  if(state.strokeLength!==state.layer.paths.length){
-  state.stroke=railDisplayStroke([...state.layer.paths,...state.topology,...state.reviewed]);
+  state.stroke=railDisplayStroke([...state.layer.paths,...state.topology,...state.reviewed,...state.authored]);
   state.strokeLength=state.layer.paths.length;
  }
  return state.stroke;
