@@ -226,6 +226,5 @@ body[data-screen="rail-map"] main{height:100%;overflow:hidden}
 .trainClose::before {content:"";position:absolute;inset:6px;border-radius:50%;background:var(--bg);z-index:-1}
 .trainClose svg {display:block;stroke-linecap:round}
 
-.rail-platform-estimate,.rail-platform-reference-track{fill:none;pointer-events:none;stroke-linecap:butt;vector-effect:non-scaling-stroke}
+.rail-platform-estimate{fill:none;pointer-events:none;stroke-linecap:butt;vector-effect:non-scaling-stroke}
 .rail-platform-estimate{stroke:#d49a48;stroke-width:6px;opacity:.65}
-.rail-platform-reference-track{stroke:#527eae;stroke-width:1.5px;opacity:.72}

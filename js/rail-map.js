@@ -249,10 +249,12 @@ function incompleteApproach(model,line,from,to){
 }
 
 const coordKey=({lon,lat})=>`${lon},${lat}`;
-function sourceEdges(network){
- if(sourceEdgeCache.has(network))return sourceEdgeCache.get(network);
+const rawSourceEdgeCache=new WeakMap();
+function sourceEdges(network,rawOnly=false){
+ const cache=rawOnly?rawSourceEdgeCache:sourceEdgeCache;
+ if(cache.has(network))return cache.get(network);
  const edges=new Set(),neighbors=new Map();
- for(const path of [...network.routingGeometry,...network.recoveredDisplayGeometry])for(let i=1;i<path.length;i++){
+ for(const path of rawOnly?network.geometry:[...network.routingGeometry,...network.recoveredDisplayGeometry])for(let i=1;i<path.length;i++){
   const a=path[i-1],b=path[i],ak=a.join(','),bk=b.join(',');
   if(ak===bk||edges.has(edgeKey(ak,bk)))continue;
   edges.add(edgeKey(ak,bk));
@@ -262,7 +264,7 @@ function sourceEdges(network){
   neighbors.get(bk).push({lon:a[0],lat:a[1]});
  }
  const graph={edges,neighbors};
- sourceEdgeCache.set(network,graph);
+ cache.set(network,graph);
  return graph;
 }
 
@@ -669,9 +671,9 @@ function buildTrainTrackRoute(model,train,display){
  if(display&&network.source.exactTrackGeometry)for(const path of paths){
   repairHubApproachLoops(model,path);
   alignSuwonThroughTrack(model,train,path);
-  routeStationLanes(model,network,path,sourceEdges(network),train);
+  routeStationLanes(model,network,path,sourceEdges(network,true),train);
   alignStationStops(network,path,sourceEdges(network));
-  anchorStationLayout(network,path,sourceEdges(network));
+  anchorStationLayout(network,path,sourceEdges(network,true));
  }
  const smoothedPaths=paths.map(smoothStationApproaches);
  if(network.source.exactTrackGeometry){
@@ -889,15 +891,13 @@ export function mountRailMap(host,options){
   const selectedJunctions=state.junctions||[];
   const layouts=state.settings.tracks&&state.zoom>=17?stationLayouts(state.network):null;
   if(layouts){
-   const platforms=[],inferredRails=[];
+   const platforms=[];
    for(const station of state.network.stations){
     if(!visible(screen(station.coord,center,width,height)))continue;
     for(const {lanes} of layouts.get(station.name)?.corridors||[]){
      for(const lane of lanes){
       const [a,b]=lane.geometry.map(([lon,lat])=>screen({lon,lat},center,width,height));
       if(Math.hypot(b.x-a.x,b.y-a.y)<3)continue;
-      const rail=`M${a.x.toFixed(2)} ${a.y.toFixed(2)}L${b.x.toFixed(2)} ${b.y.toFixed(2)}`;
-      if(lane.estimated)inferredRails.push(rail);
       if(lane.role==='through')continue;
       const length=Math.hypot(b.x-a.x,b.y-a.y);
       const side=Math.sign(lane.lateral)||1,offset=4;
@@ -907,7 +907,6 @@ export function mountRailMap(host,options){
     }
    }
    if(platforms.length)parts.push(`<path class="rail-platform-estimate" d="${platforms.join('')}"><title>저장본 선로 기준 추정 승강장</title></path>`);
-   if(inferredRails.length)parts.push(`<path class="rail-platform-reference-track" d="${inferredRails.join('')}"></path>`);
   }
   if(state.settings.tracks&&state.network.geometry?.length){
    const left=(center.x-width/2-pad)/worldScale,right=(center.x+width/2+pad)/worldScale;

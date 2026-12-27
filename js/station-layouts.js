@@ -8,12 +8,6 @@ const examples = new Map([
  ...['서울','수원','한강로','광주','목포','부산','천안','구미','서대전','대전'].map(name=>[name,'parallel-platforms']),
 ]);
 
-// The reference cross-sections fill missing exported lanes at these stations.
-const referenceSections = new Map([
- ['여산',[-13,-3,3,13]],
- ['단성',[-24,-13,-3,3,13,24]],
-]);
-
 const meters = 111195;
 const cellSize = .01;
 const key = (x,y) => `${x},${y}`;
@@ -100,20 +94,6 @@ function assignRoles(lanes,type){
  });
 }
 
-function applyReferenceSection(station,lanes,offsets){
- const direction=lanes.reduce((best,lane)=>lane.distance<best.distance?lane:best,lanes[0]);
- if(!direction)return lanes;
- const [a,b]=direction.geometry,scale=meters*Math.cos(station.coord.lat*Math.PI/180);
- const dx=(b[0]-a[0])*scale,dy=(b[1]-a[1])*meters,length=Math.hypot(dx,dy);
- if(!length)return lanes;
- const ux=dx/length,uy=dy/length,{lon,lat}=station.coord;
- const point=(along,lateral)=>[lon+(along*ux-lateral*uy)/scale,lat+(along*uy+lateral*ux)/meters];
- return offsets.map(lateral=>{
-  const measured=lanes.find(lane=>Math.abs(lane.lateral-lateral)<2.5);
-  return measured||{lateral,distance:Math.abs(lateral),center:point(0,lateral),geometry:[point(-185,lateral),point(185,lateral)],estimated:true};
- });
-}
-
 export function buildStationLayouts(stations,tracks){
  const grid=indexSegments(tracks),layouts=new Map();
  for(const station of stations){
@@ -123,8 +103,7 @@ export function buildStationLayouts(stations,tracks){
   const corridors=groups.flatMap((lanes,i)=>{
    if(i>0&&lanes.length<2)return [];
    const type=(i===0&&example)||inferredType(lanes,count);
-   const section=i===0&&referenceSections.get(station.name);
-   return [{type,lanes:assignRoles(section?applyReferenceSection(station,lanes,section):lanes,type)}];
+   return [{type,lanes:assignRoles(lanes,type)}];
   });
   layouts.set(station.name,{reference:Boolean(example),corridors});
  }

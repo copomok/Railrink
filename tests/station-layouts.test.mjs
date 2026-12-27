@@ -20,9 +20,14 @@ test('reference station layouts preserve directional running lanes and crossings
  assert.equal(first('운문').lanes.filter(lane=>lane.role==='main-platform').length,2);
  assert.equal(layouts.get('운문').corridors.length,2);
  assert.deepEqual(first('단성').lanes.map(lane=>lane.role),[
-  'outer-platform','platform','through','through','platform','outer-platform',
+  'outer-platform','through','through','outer-platform',
  ]);
- assert.ok(first('단성').lanes.some(lane=>lane.estimated&&!lane.source));
+ for(const {corridors} of layouts.values())for(const {lanes} of corridors){
+  assert.ok(lanes.every(lane=>tracks.some(track=>track.includes(lane.source[0])&&track.includes(lane.source[1]))));
+ }
+ const yeosan=stations[1];
+ const sparse=buildStationLayouts([yeosan],[tracks[4]]).get(yeosan.name);
+ assert.equal(sparse.corridors[0].lanes.length,1,'reference photos must not generate missing rails');
  assert.equal(buildStationLayouts(stations,[]).size,stations.length);
  assert.ok([...buildStationLayouts(stations,[]).values()].every(layout=>layout.corridors.length===0));
 });
