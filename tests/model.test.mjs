@@ -710,3 +710,27 @@ test('West Daejeon overview keeps the continuous real trunk and only moves its d
  assert.notEqual(display.lon,west.coord.lon);
  assert.equal(JSON.stringify(west.coord),before);
 });
+
+test('large station display centers are stable regardless of selected platform or approach',async()=>{
+ const {passengerDisplayStationCoordinate,passengerDisplayCoordinate}=await import('../js/rail-map.js');
+ const {stationTrackProjection}=await import('../js/rail-infrastructure.js');
+ const network=buildRailNetwork(model),stationCoords=JSON.stringify(network.stations.map(s=>s.coord)),geometry=JSON.stringify(network.renderGeometry);
+ const overview=passengerDisplayGeometry(model),layout=buildStationLayouts(network.stations,network.geometry);
+ const hubs=network.stations.filter(s=>s.platformNumbers.size>=5);
+ assert.ok(hubs.length>=25);
+ for(const station of hubs){
+  const a=passengerDisplayStationCoordinate(model,station);
+  const north={lon:station.coord.lon,lat:station.coord.lat+.006},south={lon:station.coord.lon-.006,lat:station.coord.lat};
+  assert.deepEqual(passengerDisplayStationCoordinate(model,station,north),a,station.name);
+  assert.deepEqual(passengerDisplayStationCoordinate(model,station,south),a,station.name);
+  assert.ok(Math.hypot((a.lon-station.coord.lon)*89000,(a.lat-station.coord.lat)*111000)<380,station.name);
+  if(layout.get(station.name)?.corridors.some(c=>c.lanes.length>=3)){
+   assert.ok(overview.some(path=>path.slice(1).some((b,i)=>stationTrackProjection([a.lon,a.lat],path[i],b,0.1))),station.name+' not on representative');
+  }
+ }
+ const ordinary=network.stations.find(s=>s.platformNumbers.size<5&&s.stopping);
+ const anchor={lon:ordinary.coord.lon+.0001,lat:ordinary.coord.lat};
+ assert.deepEqual(passengerDisplayStationCoordinate(model,ordinary,anchor),passengerDisplayCoordinate(model,anchor));
+ assert.equal(JSON.stringify(network.stations.map(s=>s.coord)),stationCoords);
+ assert.equal(JSON.stringify(network.renderGeometry),geometry);
+});

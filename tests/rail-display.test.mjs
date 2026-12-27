@@ -115,3 +115,22 @@ test('collapsed lane approaches taper into the representative without connecting
  }
  assert.equal(JSON.stringify(source),snapshot);
 });
+
+test('large station marker uses the median platform midpoint, not a throat or bypass',async()=>{
+ const {sourceRailOverview}=await import('../js/rail-infrastructure.js');
+ const paths=[36,36.0004,35.9996].map(y=>[[127,y],[127.002,y],[127.004,y],[127.007,y]]);
+ const lanes=paths.map((path,i)=>({source:path.slice(1,3),geometry:path.slice(1,3),center:path[2],role:'platform'}));
+ // A separate through lane must not skew the passenger midpoint.
+ const bypass=[[127,36.0008],[127.007,36.0008]];
+ const hub={name:'test hub',coord:{lon:127.0045,lat:36.0001},radius:850,tolerance:150,
+  corridors:[{lanes:[...lanes,{source:bypass,geometry:[[127.005,36.0008],[127.007,36.0008]],center:bypass[0],role:'through'}]}]};
+ const source=[...paths,bypass],before=JSON.stringify(source);
+ const result=sourceRailOverview(source,{preferred:source,hubs:[hub]});
+ const center=result.snapStation(hub.coord,hub.name);
+ assert.ok(Math.abs(center.lon-127.003)<.00001,JSON.stringify(center));
+ assert.ok([36,36.0004,35.9996].some(y=>Math.abs(center.lat-y)<1e-8));
+ assert.ok(Math.abs(result.snap(hub.coord).lon-127.0045)<.00001,'ordinary train snapping should be unchanged');
+ const unchanged=sourceRailOverview(source,{preferred:source,hubs:[{...hub,corridors:[{lanes:hub.corridors[0].lanes.map(({geometry,...lane})=>lane)}]}]});
+ assert.deepEqual(result.paths,unchanged.paths,'station marker must not modify track geometry');
+ assert.equal(JSON.stringify(source),before);
+});

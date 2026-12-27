@@ -16,7 +16,7 @@ import {seatsView} from './seats-view.js';
 import {openStationPicker} from './station-picker.js';
 import {previewPass,travelBoard} from './travel-tools.js';
 import {openOperation,operationSnapshot} from './operations.js';
-import {activeTrainMarkers,buildRailNetwork,mountRailMap,trainRunQuery,trainSnapshotAt,trainDisplayRoute,passengerDisplayGeometry,passengerDisplayCoordinate} from './rail-map.js';
+import {activeTrainMarkers,buildRailNetwork,mountRailMap,trainRunQuery,trainSnapshotAt,trainDisplayRoute,passengerDisplayGeometry,passengerDisplayCoordinate,passengerDisplayStationCoordinate} from './rail-map.js';
 import {bindTrainFollow,prepareTrainMotion,trainMotionAt} from './rail-map-motion.js';
 import {mapSettingsView,railMapView,trainMapSheetView,updateTrainMapCard} from './rail-map-view.js';
 import {ticketsView,ticketsCSV} from './tickets.js';
@@ -377,7 +377,7 @@ function railMapPage(){
  const stationDetail=Boolean(railMapFocus);
  const routeFor=train=>trainDisplayRoute(model,train);
  const controller=mountRailMap(host,{
-  network,displayGeometry:stationDetail?null:()=>passengerDisplayGeometry(model),displayCoordinate:stationDetail?null:coord=>passengerDisplayCoordinate(model,coord),center:railMapFocus||saved?.center,zoom:railMapFocus?9:saved?.zoom||6,settings:mapSettings,
+  network,displayGeometry:stationDetail?null:()=>passengerDisplayGeometry(model),displayCoordinate:stationDetail?null:coord=>passengerDisplayCoordinate(model,coord),displayStationCoordinate:stationDetail?null:(station,anchor)=>passengerDisplayStationCoordinate(model,station,anchor),center:railMapFocus||saved?.center,zoom:railMapFocus?9:saved?.zoom||6,settings:mapSettings,
   visibleHeight:()=>visibleHeight,
   onStation:openStationMap,onPan:()=>{if(tracking==='follow')setTracking('off');},
   onTrain:key=>selectTrain(model.byKey.get(key),allMarkers.find(marker=>marker.key===key))

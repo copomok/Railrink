@@ -704,6 +704,12 @@ function passengerOverview(model){
 export function passengerDisplayGeometry(model){return passengerOverview(model).paths;}
 export function passengerDisplayAudit(model){const {sourcePaths,joins}=passengerOverview(model);return {sourcePaths,joins};}
 export function passengerDisplayCoordinate(model,coord,heading){return passengerOverview(model).snap(coord,heading);}
+export function passengerDisplayStationCoordinate(model,station,trackAnchor){
+ const overview=passengerOverview(model);
+ // A large hub has one display location independent of the selected train.
+ // The train marker and route still use their own original motion geometry.
+ return (station.platformNumbers?.size||0)>=5?overview.snapStation(station.coord,station.name):overview.snap(trackAnchor||station.coord);
+}
 
 export function passengerTrainRoute(model,train){
  return passengerLayer(model).adapt(trainDisplayRoute(model,train));
@@ -1045,6 +1051,7 @@ export function mountRailMap(host,options){
   return projectedGeometry;
  };
  const overviewCoord=coord=>options.displayCoordinate?.(coord)||coord;
+ const stationOverviewCoord=(station,trackAnchor)=>options.displayStationCoordinate?.(station,trackAnchor)||overviewCoord(trackAnchor||station.coord);
  const centerForTrain=(coord,height)=>{
   const point=mercatorPoint(overviewCoord(coord),state.zoom),visible=options.visibleHeight?.();
   const room=Number.isFinite(visible)&&visible>0?Math.min(visible,height):height;
@@ -1177,12 +1184,12 @@ export function mountRailMap(host,options){
    const label=index===0||index===state.selectedStops.length-1||index%labelEvery===0||waypoint.name===state.nextStop;
    stops.set(station.name,label||stops.get(station.name)||false);
    if(waypoint.trackAnchor)stopAnchors.set(station.name,waypoint.trackAnchor);
-   const point=screen(overviewCoord(waypoint.trackAnchor||station.coord),center,width,height);
+   const point=screen(stationOverviewCoord(station,waypoint.trackAnchor),center,width,height);
    if(label&&visible(point))labelCells.add(labelCell(point));
   });
   const stationThreshold=state.zoom<=6?100:state.zoom<8?120:state.zoom<9?60:state.zoom<10?20:state.zoom<11?5:0;
   for(const station of state.network.stations){
-   const selected=stops.has(station.name),next=station.name===state.nextStop&&selected,p=screen(overviewCoord(stopAnchors.get(station.name)||station.coord),center,width,height);
+   const selected=stops.has(station.name),next=station.name===state.nextStop&&selected,p=screen(stationOverviewCoord(station,stopAnchors.get(station.name)),center,width,height);
    if(!visible(p)||(!selected&&(station.mapOnly||(!station.stopping&&state.zoom<9))))continue;
    const major=station.stopping&&(stationThreshold===0||station.services>=stationThreshold);
    if(!selected&&!major&&state.zoom<9)continue;
