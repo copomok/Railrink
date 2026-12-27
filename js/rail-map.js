@@ -714,13 +714,16 @@ export function passengerDisplayGeometry(model){return passengerOverview(model).
 export function passengerDisplayAudit(model){const {sourcePaths,joins}=passengerOverview(model);return {sourcePaths,joins};}
 export function passengerDisplayCoordinate(model,coord,heading){return passengerOverview(model).snap(coord,heading);}
 // The current game services use these exact station IDs, not the older
-// same-name records or the legacy mainline label coordinates. These three
+// same-name records or the legacy mainline label coordinates. These
 // passenger stops are verified on the saved representative rail. Keep this
 // override display-only, scoped to the checked save and exact station ID.
 const reviewedPassengerStationIds=new Map([
  ['동림','1125900079333378'],
  ['문덕','1125900079071234'],
  ['평원','1125900078678020'],
+ ['사리원','1125900079988738'],
+ ['서흥','1125900080644098'],
+ ['평산','1125900081037314'],
 ]);
 export function passengerDisplayStationCoordinate(model,station,trackAnchor){
  const overview=passengerOverview(model);

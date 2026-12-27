@@ -723,9 +723,10 @@ test('large station display centers are stable regardless of selected platform o
   const north={lon:station.coord.lon,lat:station.coord.lat+.006},south={lon:station.coord.lon-.006,lat:station.coord.lat};
   assert.deepEqual(passengerDisplayStationCoordinate(model,station,north),a,station.name);
   assert.deepEqual(passengerDisplayStationCoordinate(model,station,south),a,station.name);
-  if(station.name==='사리원'){assert.equal(a,null,'unresolved verified stop location');continue;}
   assert.ok(a,station.name+' missing representative point');
-  assert.ok(Math.hypot((a.lon-station.coord.lon)*89000,(a.lat-station.coord.lat)*111000)<=420.1,station.name);
+  // Sariwon's older label is not the current game service station.
+  const center=station.name==='사리원'?model.data.latestMap.stations.find(s=>s.id==='1125900079988738'):station.coord;
+  assert.ok(center&&Math.hypot((a.lon-center.lon)*89000,(a.lat-center.lat)*111000)<=(station.name==='사리원'?30:420.1),station.name);
   if(layout.get(station.name)?.corridors.some(c=>c.lanes.length>=3)){
    assert.ok(overview.some(path=>path.slice(1).some((b,i)=>stationTrackProjection([a.lon,a.lat],path[i],b,0.1))),station.name+' not on representative');
   }
@@ -756,7 +757,7 @@ test('all displayed station icons are attached to a drawn rail near the station'
  const {stations}=buildRailNetwork(model);
  // Unresolved stops from the legacy coordinate/visible rail mismatch audit;
  // these are tracked explicitly and must not grow or silently pass.
- const unresolvedPassenger=new Set(['송림','사리원','서흥','평산','평강','숙천','신양','양덕','혜산']);
+ const unresolvedPassenger=new Set(['송림','평강','숙천','신양','양덕','혜산']);
  const intentionallyUnshown=new Set(['수안읍','신계읍','이천읍','화천','성천']);
  const excluded=new Set([...unresolvedPassenger,...intentionallyUnshown]);
  const missing=new Set();
@@ -808,12 +809,14 @@ test('all displayed station icons are attached to a drawn rail near the station'
 test('verified current game station IDs retain passenger markers even with a legacy approach anchor',async()=>{
  const {passengerDisplayStationCoordinate}=await import('../js/rail-map.js');
  const {stationTrackProjection}=await import('../js/rail-infrastructure.js');
- const records=[['동림','1125900079333378'],['문덕','1125900079071234'],['평원','1125900078678020']];
+ const records=[['동림','1125900079333378'],['문덕','1125900079071234'],['평원','1125900078678020'],['사리원','1125900079988738'],['서흥','1125900080644098'],['평산','1125900081037314']];
+ const currentRoutes=JSON.parse(fs.readFileSync(path.join(sourceRoot,'data/nimbi_ingame_line_routes.json'),'utf8')).lines;
  const network=buildRailNetwork(model),paths=passengerDisplayGeometry(model);
  for(const [name,id] of records){
   const station=network.stationByName.get(name),original=JSON.stringify(station.coord);
   const game=model.data.latestMap.stations.find(s=>s.id===id&&s.name===name);
   assert.ok(game&&station?.stopping,name);
+  assert.ok(currentRoutes.some(line=>line.stations.some(s=>s.name===name&&s.id===id)),name+' current service identity');
   const point=passengerDisplayStationCoordinate(model,station);
   assert.ok(point,name);
   assert.ok(Math.hypot((point.lon-game.lon)*89000,(point.lat-game.lat)*111000)<30,name);
