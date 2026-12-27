@@ -1,5 +1,5 @@
 import {buildStationLayouts,connectedStationLanes} from './station-layouts.js';
-import {sourceRailOverview,createRailDisplayLayer,railDisplayStroke,passengerConnectorTracks,busanTerminalLead,gumiStationLead,cheonanServiceApproach,jiksanDisplayTracks,suwonThroughTrack,seoulCityHighSpeedPath,stationTrackLimit,stationTrackProjection,jeollaGuiApproach,railLayers,suncheonByeollyangPath,suncheonNamgwangyangPath,suncheonDisplayTracks} from './rail-infrastructure.js';
+import {sourceRailOverview,createRailDisplayLayer,railDisplayStroke,passengerConnectorTracks,busanTerminalLead,gumiStationLead,cheonanServiceApproach,jiksanDisplayTracks,suwonThroughTrack,seoulCityHighSpeedPath,stationTrackLimit,stationTrackProjection,jeollaGuiApproach,jeollaGuiOverviewJoin,railLayers,suncheonByeollyangPath,suncheonNamgwangyangPath,suncheonDisplayTracks} from './rail-infrastructure.js';
 import {addDays,kstDate} from './model.js';
 import {operationPosition,operationSnapshot} from './operations.js';
 import {railServiceDate} from './railway-time.js';
@@ -613,6 +613,8 @@ function passengerLayer(model){
  const reviewed=[...jiksanDisplayTracks(model.data.latestMap)];
  const suncheon=suncheonByeollyangPath(model.data.latestMap);
  if(suncheon)reviewed.push(suncheon);
+ const gui=jeollaGuiOverviewJoin(model.data.latestMap);
+ if(gui)reviewed.push(gui);
  if(network.jakcheonGangjin)reviewed.push(network.jakcheonGangjin.map(({lon,lat})=>[lon,lat]));
  const topology=network.topologyGeometry;
  // Keep the authored line shapes where the save has only partial coverage.
@@ -686,15 +688,22 @@ function passengerOverview(model){
   for(const route of model.data.mainlineMap?.routes||[])for(const ids of route.segmentSources||[])
    for(const i of ids||[]){if(!families.has(i))families.set(i,new Set());families.get(i).add(route.line);}
   const layouts=stationLayouts(network);
-  const hubs=network.stations.filter(station=>station.platformNumbers.size>=5).flatMap(station=>{
+  const hubs=network.stations.filter(station=>station.platformNumbers.size>=5||station.name==='평택').flatMap(station=>{
    const corridors=layouts.get(station.name)?.corridors||[];
-   if(!corridors.some(corridor=>corridor.lanes.length>=3))return [];
+   const riverside=station.name==='전주';
+   const minLanes=riverside?2:3;
+   if(!corridors.some(corridor=>corridor.lanes.length>=minLanes))return [];
    const limit=stationTrackLimit(station.name,station.platformNumbers.size)||220;
-   return [{name:station.name,coord:station.coord,radius:Math.min(900,Math.max(600,limit+400)),
-    tolerance:Math.min(210,Math.max(140,limit*.55)),corridors}];
+   return [{name:station.name,coord:station.coord,minLanes,radius:riverside?1600:Math.min(900,Math.max(600,limit+400)),
+    tolerance:riverside?85:Math.min(210,Math.max(140,limit*.55)),corridors,
+    preferredSpine:riverside?[
+     [[127.112646,35.821906],[127.111671,35.812574]],
+     [[127.112646,35.821906],[127.112035,35.82751]],
+    ]:[],
+   }];
   });
   state.overview=sourceRailOverview(network.renderGeometry,{
-   preferred:state.layer.paths,guides:state.authored,families,hubs,
+   preferred:state.layer.paths,guides:state.authored,families,hubs,hideLocalRail:true,
    required:[...state.topology,...network.recoveredDisplayGeometry,...state.reviewed],
   });
  }
@@ -708,7 +717,8 @@ export function passengerDisplayStationCoordinate(model,station,trackAnchor){
  const overview=passengerOverview(model);
  // A large hub has one display location independent of the selected train.
  // The train marker and route still use their own original motion geometry.
- return (station.platformNumbers?.size||0)>=5?overview.snapStation(station.coord,station.name):overview.snap(trackAnchor||station.coord);
+ const hub=(station.platformNumbers?.size||0)>=5||station.name==='평택';
+ return overview.snapStation(station.coord,station.name,hub?null:trackAnchor);
 }
 
 export function passengerTrainRoute(model,train){
@@ -1051,7 +1061,7 @@ export function mountRailMap(host,options){
   return projectedGeometry;
  };
  const overviewCoord=coord=>options.displayCoordinate?.(coord)||coord;
- const stationOverviewCoord=(station,trackAnchor)=>options.displayStationCoordinate?.(station,trackAnchor)||overviewCoord(trackAnchor||station.coord);
+ const stationOverviewCoord=(station,trackAnchor)=>options.displayStationCoordinate?options.displayStationCoordinate(station,trackAnchor):overviewCoord(trackAnchor||station.coord);
  const centerForTrain=(coord,height)=>{
   const point=mercatorPoint(overviewCoord(coord),state.zoom),visible=options.visibleHeight?.();
   const room=Number.isFinite(visible)&&visible>0?Math.min(visible,height):height;
@@ -1184,12 +1194,17 @@ export function mountRailMap(host,options){
    const label=index===0||index===state.selectedStops.length-1||index%labelEvery===0||waypoint.name===state.nextStop;
    stops.set(station.name,label||stops.get(station.name)||false);
    if(waypoint.trackAnchor)stopAnchors.set(station.name,waypoint.trackAnchor);
-   const point=screen(stationOverviewCoord(station,waypoint.trackAnchor),center,width,height);
+   const coord=stationOverviewCoord(station,waypoint.trackAnchor);
+   if(!coord)return;
+   const point=screen(coord,center,width,height);
    if(label&&visible(point))labelCells.add(labelCell(point));
   });
   const stationThreshold=state.zoom<=6?100:state.zoom<8?120:state.zoom<9?60:state.zoom<10?20:state.zoom<11?5:0;
   for(const station of state.network.stations){
-   const selected=stops.has(station.name),next=station.name===state.nextStop&&selected,p=screen(stationOverviewCoord(station,stopAnchors.get(station.name)),center,width,height);
+   const selected=stops.has(station.name),next=station.name===state.nextStop&&selected;
+   const coord=stationOverviewCoord(station,stopAnchors.get(station.name));
+   if(!coord)continue;
+   const p=screen(coord,center,width,height);
    if(!visible(p)||(!selected&&(station.mapOnly||(!station.stopping&&state.zoom<9))))continue;
    const major=station.stopping&&(stationThreshold===0||station.services>=stationThreshold);
    if(!selected&&!major&&state.zoom<9)continue;

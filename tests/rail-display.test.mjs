@@ -134,3 +134,16 @@ test('large station marker uses the median platform midpoint, not a throat or by
  assert.deepEqual(result.paths,unchanged.paths,'station marker must not modify track geometry');
  assert.equal(JSON.stringify(source),before);
 });
+
+test('overview restores a short saved turnout through intermediate source vertices',async()=>{
+ const {sourceRailOverview}=await import('../js/rail-infrastructure.js');
+ const branch=[127.001,35.9985],end=[127.002,36],join=[127.004,36];
+ const main=[[127.003,36],join,[127.008,36]];
+ const approach=[[127.000,35.995],branch,end];
+ const omitted=[[end,[127.003,35.9996]],[[127.003,35.9996],join]];
+ const edges=paths=>new Set(paths.flatMap(path=>path.slice(1).map((b,i)=>[path[i].join(),b.join()].sort().join('|'))));
+ const result=sourceRailOverview([main,approach,...omitted],{preferred:[main,approach]});
+ const visible=edges(result.sourcePaths);
+ for(const key of edges(omitted))assert.ok(visible.has(key),key);
+ assert.equal(result.joins.length,0);
+});

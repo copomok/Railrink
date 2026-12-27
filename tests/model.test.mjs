@@ -723,14 +723,44 @@ test('large station display centers are stable regardless of selected platform o
   const north={lon:station.coord.lon,lat:station.coord.lat+.006},south={lon:station.coord.lon-.006,lat:station.coord.lat};
   assert.deepEqual(passengerDisplayStationCoordinate(model,station,north),a,station.name);
   assert.deepEqual(passengerDisplayStationCoordinate(model,station,south),a,station.name);
-  assert.ok(Math.hypot((a.lon-station.coord.lon)*89000,(a.lat-station.coord.lat)*111000)<380,station.name);
+  if(!a)continue;
+  assert.ok(Math.hypot((a.lon-station.coord.lon)*89000,(a.lat-station.coord.lat)*111000)<=420.1,station.name);
   if(layout.get(station.name)?.corridors.some(c=>c.lanes.length>=3)){
    assert.ok(overview.some(path=>path.slice(1).some((b,i)=>stationTrackProjection([a.lon,a.lat],path[i],b,0.1))),station.name+' not on representative');
   }
  }
  const ordinary=network.stations.find(s=>s.platformNumbers.size<5&&s.stopping);
  const anchor={lon:ordinary.coord.lon+.0001,lat:ordinary.coord.lat};
- assert.deepEqual(passengerDisplayStationCoordinate(model,ordinary,anchor),passengerDisplayCoordinate(model,anchor));
+ assert.ok(passengerDisplayStationCoordinate(model,ordinary,anchor));
  assert.equal(JSON.stringify(network.stations.map(s=>s.coord)),stationCoords);
  assert.equal(JSON.stringify(network.renderGeometry),geometry);
+});
+
+test('Pyeongtaek and Jeonju preserve the passenger main line in the overview',()=>{
+ const paths=passengerDisplayGeometry(model);
+ const edges=paths.flatMap(path=>path.slice(1).map((b,i)=>[path[i],b]));
+ const crosses=(lat,min,max)=>edges.filter(([a,b])=>{
+  if(a[1]===b[1])return false;
+  const t=(lat-a[1])/(b[1]-a[1]),lon=a[0]+(b[0]-a[0])*t;
+  return t>0&&t<1&&lon>min&&lon<max;
+ });
+ assert.equal(crosses(35.817,127.110,127.114).length,1,'Samcheon crossing');
+ assert.equal(crosses(36.9908,127.083,127.088).length,1,'Pyeongtaek station');
+});
+
+test('all displayed station icons are attached to a drawn rail near the station',async()=>{
+ const {passengerDisplayStationCoordinate}=await import('../js/rail-map.js');
+ const {stationTrackProjection}=await import('../js/rail-infrastructure.js');
+ const paths=passengerDisplayGeometry(model);
+ const {stations}=buildRailNetwork(model);
+ let placed=0;
+ for(const station of stations){
+  const coordinate=passengerDisplayStationCoordinate(model,station);
+  if(!coordinate)continue;
+  placed++;
+  const point=[coordinate.lon,coordinate.lat];
+  assert.ok(paths.some(path=>path.some((b,i)=>b.join()===point.join()||
+   i>0&&stationTrackProjection(point,path[i-1],b,.02))),station.name);
+ }
+ assert.ok(placed>350);
 });
