@@ -67,3 +67,27 @@ test('source overview never paints guide geometry or merges a distinct crossing'
  const p=result.snap({lon:127.005,lat:36.00008,heading:0});
  assert.ok(Math.abs(p.lat-36)<1e-7);
 });
+
+test('large-station overview collapses local parallel platform lanes without faking connections',async()=>{
+ const {sourceRailOverview}=await import('../js/rail-infrastructure.js');
+ const a=[127,36],m=[127.002,36],b=[127.004,36],c=[127.006,36];
+ const main=[a,m,b,c],second=[a,[127.002,36.0005],[127.004,36.0005],c],third=[a,[127.002,35.9995],[127.004,35.9995],c];
+ const crossing=[[127.003,35.995],[127.003,36.005]],remote=[[127.03,36.01],[127.04,36.02]];
+ const source=[main,second,third,crossing,remote],snapshot=JSON.stringify(source);
+ const preferred=[main,second,third,crossing,remote];
+ const base=sourceRailOverview(source,{preferred});
+ const lanes=[main,second,third].map(path=>({source:path.slice(1,3),center:path[1]}));
+ const overview=sourceRailOverview(source,{preferred,hubs:[{coord:{lon:127.003,lat:36.0002},radius:650,tolerance:150,corridors:[{lanes}]}]});
+ const key=(a,b)=>[a.join(','),b.join(',')].sort().join('|');
+ const edges=paths=>new Set(paths.flatMap(path=>path.slice(1).map((p,i)=>key(path[i],p))));
+ const before=edges(base.paths),after=edges(overview.paths),allowed=edges(source);
+ assert.ok(after.size<before.size,'parallel lanes remain');
+ assert.ok(after.has(key(...crossing)),'distinct crossing missing');
+ assert.ok(after.has(key(...remote)),'remote track changed');
+ assert.ok([...after].every(e=>allowed.has(e)),'added unsupported geometry');
+ assert.equal(JSON.stringify(source),snapshot);
+ const station={lon:127.003,lat:36.0002};
+ const point=overview.snap(station);
+ assert.notEqual(point.lat,station.lat);
+ assert.equal(station.lat,36.0002);
+});

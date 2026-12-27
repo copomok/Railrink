@@ -662,3 +662,21 @@ test('overview only draws existing source edges and keeps both Cheongju approach
  assert.equal(JSON.stringify(network.renderGeometry),source);
  assert.equal(JSON.stringify(network.routingGeometry),routing);
 });
+
+test('West Daejeon overview keeps the continuous real trunk and only moves its display marker',async()=>{
+ const {passengerDisplayCoordinate}=await import('../js/rail-map.js');
+ const network=buildRailNetwork(model),west=network.stationByName.get('서대전'),before=JSON.stringify(west.coord);
+ const source=network.renderGeometry.find(path=>path[0].join(',')==='127.420752,36.369497'&&path.at(-1).join(',')==='127.381567,36.296054');
+ assert.ok(source);
+ const k=(a,b)=>[a.join(','),b.join(',')].sort().join('|');
+ const visible=new Set(passengerDisplayGeometry(model).flatMap(p=>p.slice(1).map((b,i)=>k(p[i],b))));
+ for(let i=1;i<source.length;i++){
+  const a=source[i-1],b=source[i];
+  if(a.join(',')===b.join(',')||Math.min(a[1],b[1])<36.3164||Math.max(a[1],b[1])>36.3264)continue;
+  assert.ok(visible.has(k(a,b)),k(a,b));
+ }
+ const display=passengerDisplayCoordinate(model,west.coord);
+ assert.ok(Math.hypot((display.lon-west.coord.lon)*89000,(display.lat-west.coord.lat)*111000)<210);
+ assert.notEqual(display.lon,west.coord.lon);
+ assert.equal(JSON.stringify(west.coord),before);
+});

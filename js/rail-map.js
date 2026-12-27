@@ -684,8 +684,16 @@ function passengerOverview(model){
   const families=new Map();
   for(const route of model.data.mainlineMap?.routes||[])for(const ids of route.segmentSources||[])
    for(const i of ids||[]){if(!families.has(i))families.set(i,new Set());families.get(i).add(route.line);}
+  const layouts=stationLayouts(network);
+  const hubs=network.stations.filter(station=>station.platformNumbers.size>=5).flatMap(station=>{
+   const corridors=layouts.get(station.name)?.corridors||[];
+   if(!corridors.some(corridor=>corridor.lanes.length>=3))return [];
+   const limit=stationTrackLimit(station.name,station.platformNumbers.size)||220;
+   return [{name:station.name,coord:station.coord,radius:Math.min(900,Math.max(600,limit+400)),
+    tolerance:Math.min(210,Math.max(140,limit*.55)),corridors}];
+  });
   state.overview=sourceRailOverview(network.renderGeometry,{
-   preferred:state.layer.paths,guides:state.authored,families,
+   preferred:state.layer.paths,guides:state.authored,families,hubs,
    required:[...state.topology,...network.recoveredDisplayGeometry,...state.reviewed],
   });
  }
