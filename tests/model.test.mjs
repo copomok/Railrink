@@ -520,3 +520,33 @@ test('Suwon through trains use distinct track anchors for the recorded platform 
  });
  assert.ok(anchors[0].lon<anchors[1].lon);
 });
+
+test('Cheonan high-speed and conventional trains approach on their own lanes without reversing',()=>{
+ for(const [no,pivot] of [
+  ['575',[127.152777,36.825402]],['576',[127.152833,36.825399]],
+  ['601',[127.152777,36.825402]],['602',[127.152833,36.825399]],
+  ['1001',[127.149599,36.825749]],['1002',[127.149655,36.825751]],
+  ['1301',[127.149599,36.825749]],['1302',[127.149655,36.825751]]
+ ]){
+  const train=model.trains.find(t=>String(t.no)===no),route=trainDisplayRoute(model,train);
+  assert.equal(route.paths.length,1,no);
+  const local=route.paths[0].filter(({coord})=>coord.lat>=36.799&&coord.lat<=36.843&&coord.lon>127.14&&coord.lon<127.16);
+  assert.ok(local.some(({coord})=>coord.lon===pivot[0]&&coord.lat===pivot[1]),no);
+  assert.equal(local.filter(point=>point.name==='천안').length,1,no);
+  const direction=Number(no)%2?-1:1;
+  assert.ok(local.every(({coord},i)=>!i||direction*(coord.lat-local[i-1].coord.lat)>=0),no);
+ }
+});
+
+test('identified Gumi and Busan approach loops are replaced by source track',()=>{
+ const route=no=>trainDisplayRoute(model,model.trains.find(t=>String(t.no)===no)).paths[0];
+ const gumi=route('3'),i=gumi.findIndex(point=>point.name==='구미');
+ assert.ok(gumi[i].fixedAnchor);
+ const local=gumi.slice(i-5,i+5);
+ assert.ok(local.every((point,j)=>!j||point.coord.lon>=local[j-1].coord.lon));
+ const busan=route('1');
+ assert.equal(busan.at(-1).name,'부산');
+ assert.ok(busan.at(-1).fixedAnchor);
+ assert.ok(busan.at(-1).coord.lat<busan.at(-2).coord.lat);
+ assert.ok(!busan.at(-1).unconfirmedEdge);
+});

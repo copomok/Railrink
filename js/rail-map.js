@@ -1,4 +1,4 @@
-import {suwonThroughTrack,seoulCityHighSpeedPath,stationTrackLimit,stationTrackProjection,jeollaGuiApproach,railLayers,suncheonByeollyangPath,suncheonNamgwangyangPath,suncheonDisplayTracks} from './rail-infrastructure.js';
+import {busanTerminalLead,gumiStationLead,cheonanServiceApproach,suwonThroughTrack,seoulCityHighSpeedPath,stationTrackLimit,stationTrackProjection,jeollaGuiApproach,railLayers,suncheonByeollyangPath,suncheonNamgwangyangPath,suncheonDisplayTracks} from './rail-infrastructure.js';
 import {addDays,kstDate} from './model.js';
 import {operationPosition,operationSnapshot} from './operations.js';
 import {railServiceDate} from './railway-time.js';
@@ -139,10 +139,28 @@ function stationRoute(model,from,to,line='',grade=''){
   const raw=suncheon?(forward?suncheon:[...suncheon].reverse()):
    jeolla&&(southbound?jeolla:[...jeolla].reverse());
   const geometry=raw&&raw.map(([lon,lat])=>({lon,lat}));
-  cache.set(key,geometry?{geometry,line:jeolla?'전라선':'경전선',representative:west||gui,confirmed:east||imsil}:
-   daejeonHighSpeedApproach(model,start,end,resolveStationRoute(model,start,end,line,grade)));
+  const route=geometry?{geometry,line:jeolla?'전라선':'경전선',representative:west||gui,confirmed:east||imsil}:
+   daejeonHighSpeedApproach(model,start,end,resolveStationRoute(model,start,end,line,grade));
+  cache.set(key,cheonanStationRoute(model,start,end,line,grade,route)||route);
  }
  return cache.get(key);
+}
+
+function cheonanStationRoute(model,start,end,line,grade,base){
+ const startsAtStation=start.name==='천안';
+ if(!startsAtStation&&end.name!=='천안')return null;
+ const other=startsAtStation?end.name:start.name;
+ const highSpeed=/^(KTX|SRT)/.test(grade);
+ const lines=line.split('·');
+ if(!highSpeed&&!lines.includes('경부선'))return null;
+ const north=['수영','동탄','원평','평택'].includes(other);
+ const southbound=north?!startsAtStation:startsAtStation;
+ const forward=startsAtStation!==north;
+ const original=base?.geometry?.map(({lon,lat})=>[lon,lat]);
+ const raw=cheonanServiceApproach(model.data.latestMap,other,highSpeed,southbound,original&&(forward?original:original.reverse()));
+ if(!raw)return null;
+ const geometry=(forward?raw:raw.reverse()).map(([lon,lat])=>({lon,lat}));
+ return {geometry,line:highSpeed?'경부고속선':'경부선',representative:true};
 }
 
 // The source contains an uninterrupted north/south running track through
@@ -270,6 +288,76 @@ function alignSuwonThroughTrack(model,train,path){
  if(first<0||last<0)return;
  const stop=path[i],replaced=points.map((coord,index)=>index===track.stop?{...stop,coord,fixedAnchor:true}:{coord,name:'',stop:false});
  path.splice(first,last-first+1,...replaced);
+}
+
+function repairHubApproachLoops(model,path){
+ const latest=model.data.latestMap;
+ const pointFor=([lon,lat])=>({coord:{lon,lat},name:'',stop:false});
+ const busan=path.findIndex(point=>point.name==='부산'&&point.stop);
+ if(busan>=0){
+  const arriving=busan===path.length-1,departing=busan===0,direction=arriving?-1:1;
+  const spur=path[busan+direction],join=path[busan+2*direction];
+  if((arriving||departing)&&spur&&join&&coordKey(spur.coord)==='129.043482,35.116497'&&
+     coordKey(join.coord)==='129.047981,35.126323'){
+   const raw=busanTerminalLead(latest);
+   if(raw){
+    const points=raw.map(pointFor);
+    Object.assign(points.at(-1),{name:'부산',stop:true,fixedAnchor:true});
+    path.splice(arriving?busan-2:0,3,...(arriving?points:points.reverse()));
+   }
+  }
+ }
+ const hangangro=path.findIndex(point=>point.name==='한강로'&&point.stop);
+ if(hangangro>=0&&coordKey(path[hangangro].coord)==='126.964628,37.529971'){
+  for(const direction of [-1,1]){
+   const spur=path[hangangro+direction];
+   const signature=spur&&coordKey(spur.coord);
+   const skip=signature==='126.962293,37.528896'?9:signature==='126.966237,37.530856'?1:0;
+   if(!skip)continue;
+   const tail=path[hangangro+(skip+1)*direction];
+   const head=path[hangangro+skip*direction];
+   if(!tail||!head)continue;
+   const tailKey=coordKey(tail.coord);
+   if(tailKey!==(skip===1?'126.962513,37.527957':'126.962299,37.528133'))continue;
+   const origin=path[hangangro].coord;
+   const anchor=stationTrackProjection([origin.lon,origin.lat],
+    [head.coord.lon,head.coord.lat],[tail.coord.lon,tail.coord.lat],130)?.point;
+   if(!anchor)continue;
+   const stop={...path[hangangro],coord:pointFor(anchor).coord,fixedAnchor:true};
+   path.splice(direction<0?hangangro-skip:hangangro,skip+1,stop);
+   break;
+  }
+ }
+ const seoul=path.findIndex(point=>point.name==='서울'&&point.stop);
+ if(seoul>=0&&coordKey(path[seoul].coord)==='126.970895,37.555033'){
+  for(const direction of [-1,1]){
+   const approach=[1,2,3,4].map(offset=>path[seoul+direction*offset]);
+   if(approach.some(point=>!point||point.name))continue;
+   if(approach.map(point=>coordKey(point.coord)).join('|')!==
+     '126.971546,37.554025|126.971497,37.553518|126.971481,37.554596|126.9714,37.557301')continue;
+   const anchor=stationTrackProjection([126.970895,37.555033],
+    [126.971481,37.554596],[126.9714,37.557301],100)?.point;
+   if(anchor)path.splice(direction<0?seoul-3:seoul,4,{...path[seoul],coord:pointFor(anchor).coord,fixedAnchor:true});
+   break;
+  }
+ }
+ const at=path.findIndex(point=>point.name==='구미'&&point.stop);
+ if(at<3||at>=path.length-3)return;
+ const forward=coordKey(path[at-1].coord)==='128.338188,36.130964',direction=forward?1:-1;
+ const western=[1,2,3].map(offset=>path[at-offset*direction]);
+ if(western.some(point=>!point||point.name))return;
+ if(coordKey(western[0].coord)!=='128.338188,36.130964'||coordKey(western[1].coord)!=='128.352631,36.124518')return;
+ const fromSangju=coordKey(western[2].coord)==='128.279114,36.150681';
+ if(!fromSangju&&coordKey(western[2].coord)!=='128.266163,36.154325')return;
+ const eastern=path[at+direction];
+ if(!eastern||eastern.name||coordKey(eastern.coord)!=='128.357373,36.121129')return;
+ const lead=gumiStationLead(latest,forward);
+ if(!lead)return;
+ const first=fromSangju?lead.track.findIndex(([lon])=>lon>=128.2787):0;
+ if(first<0)return;
+ const points=lead.track.slice(first).map(pointFor);
+ points.splice(lead.stop-first,0,{...path[at],coord:pointFor(lead.anchor).coord,fixedAnchor:true});
+ path.splice(forward?at-3:at-1,5,...(forward?points:points.reverse()));
 }
 
 function alignStationStops(network,path,source){
@@ -480,6 +568,7 @@ function buildTrainTrackRoute(model,train,display){
  finish();
 
  if(display&&network.source.exactTrackGeometry)for(const path of paths){
+  repairHubApproachLoops(model,path);
   alignSuwonThroughTrack(model,train,path);
   alignStationStops(network,path,sourceEdges(network));
  }
