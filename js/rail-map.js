@@ -748,6 +748,26 @@ export function passengerDisplayStationCoordinate(model,station,trackAnchor){
  return coordinate||(trackAnchor&&!hub?overview.snapStation(station.coord,station.name):null);
 }
 
+// Current game services use these station names while the retained overview
+// uses the corresponding 읍 labels at the exact same station coordinates.
+// Resolve selected-stop decoration only; neither routing nor station names
+// (including the detailed station map) are modified.
+const reviewedPassengerWaypointAliases=new Map([
+ ['안변',['안변읍','1125899949178882']],
+ ['고산',['고산읍','1125899949047810']],
+ ['세포',['세포읍','1125899948916738']],
+]);
+export function passengerDisplayWaypointStation(model,waypoint){
+ const network=buildRailNetwork(model);
+ const direct=network.stationByName.get(waypoint.stationName);
+ if(direct)return direct;
+ const alias=reviewedPassengerWaypointAliases.get(waypoint.stationName||waypoint.name);
+ if(!alias||latestSourceVersion(model)!=='9ef9cd8bec9a773e43830e11d07ea7a2f3b1206f4faa7b374e5e08adbbf61530')return null;
+ const [label,id]=alias,station=network.stationByName.get(label);
+ const game=model.data.latestMap.stations.find(s=>s.id===id&&s.name===(waypoint.stationName||waypoint.name));
+ return station&&game&&distanceKm(station.coord,game)<=.002?station:null;
+}
+
 export function passengerTrainRoute(model,train){
  return passengerLayer(model).adapt(trainDisplayRoute(model,train));
 }
@@ -1214,10 +1234,12 @@ export function mountRailMap(host,options){
   }
   // Running geometry can end at a track anchor offset from the station center.
   // Selected stops decorate the existing station marker at its own coordinates.
+  let nextSelectedStation=state.nextStop;
   const stops=new Map(),stopAnchors=new Map(),labelEvery=Math.max(1,Math.ceil(state.selectedStops.length/8));
   state.selectedStops.forEach((waypoint,index)=>{
-   const station=state.network.stationByName.get(waypoint.stationName);
+   const station=options.displayWaypointStation?options.displayWaypointStation(waypoint):state.network.stationByName.get(waypoint.stationName);
    if(!station)return;
+   if(options.displayWaypointStation&&waypoint.name===state.nextStop)nextSelectedStation=station.name;
    const label=index===0||index===state.selectedStops.length-1||index%labelEvery===0||waypoint.name===state.nextStop;
    stops.set(station.name,label||stops.get(station.name)||false);
    if(waypoint.trackAnchor)stopAnchors.set(station.name,waypoint.trackAnchor);
@@ -1228,7 +1250,7 @@ export function mountRailMap(host,options){
   });
   const stationThreshold=state.zoom<=6?100:state.zoom<8?120:state.zoom<9?60:state.zoom<10?20:state.zoom<11?5:0;
   for(const station of state.network.stations){
-   const selected=stops.has(station.name),next=station.name===state.nextStop&&selected;
+   const selected=stops.has(station.name),next=station.name===nextSelectedStation&&selected;
    const coord=stationOverviewCoord(station,stopAnchors.get(station.name));
    if(!coord)continue;
    const p=screen(coord,center,width,height);
