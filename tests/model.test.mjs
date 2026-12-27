@@ -641,3 +641,24 @@ test('an operational fallback cannot become a national background track',()=>{
  assert.ok(synthetic.some(edge=>!background.has(edge)));
  assert.ok(background.has(key([126.799661,34.677427],[126.802807,34.664719])));
 });
+
+test('overview only draws existing source edges and keeps both Cheongju approaches',()=>{
+ const network=buildRailNetwork(model),source=JSON.stringify(network.renderGeometry),routing=JSON.stringify(network.routingGeometry);
+ const key=(a,b)=>[a.join(','),b.join(',')].sort().join('|');
+ const edges=paths=>new Set(paths.flatMap(path=>path.slice(1).flatMap((b,i)=>b.join(',')!==path[i].join(',')?[key(path[i],b)]:[])));
+ const allowed=edges(network.renderGeometry),overview=passengerDisplayGeometry(model),drawn=edges(overview);
+ assert.ok(drawn.size>8000 && drawn.size<allowed.size/2);
+ for(const e of drawn)assert.ok(allowed.has(e),e);
+ // Bukcheongju continuous through track; do not draw an authored short return.
+ assert.ok(drawn.has(key([127.40827,36.70996],[127.41871,36.703138])));
+ assert.ok(drawn.has(key([127.41871,36.703138],[127.428166,36.697832])));
+ assert.ok(!drawn.has(key([127.41871,36.703138],[127.41607,36.704899])));
+ // West Cheongju curves/branches and the existing distinct crossing.
+ for(const [a,b] of [
+  [[127.495146,36.669458],[127.494531,36.668639]],
+  [[127.469951,36.642833],[127.467344,36.642959]],
+  [[127.465962,36.673751],[127.453939,36.669367]],
+ ])assert.ok(drawn.has(key(a,b)),key(a,b));
+ assert.equal(JSON.stringify(network.renderGeometry),source);
+ assert.equal(JSON.stringify(network.routingGeometry),routing);
+});

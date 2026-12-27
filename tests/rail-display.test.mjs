@@ -49,3 +49,21 @@ test('zoom simplification keeps existing branch anchors, endpoints and large ben
  assert.deepEqual(simplifyRailStroke(points,.25),[points[0],points[2],points[4],points[5]]);
  assert.deepEqual(simplifyRailStroke(points,0),points);
 });
+
+test('source overview never paints guide geometry or merges a distinct crossing',async()=>{
+ const {sourceRailOverview}=await import('../js/rail-infrastructure.js');
+ const main=[[127,36],[127.01,36],[127.02,36]];
+ const parallel=main.map(([x,y])=>[x,y+.00008]);
+ const distinct=[[127.01,35.995],[127.01,36.005]];
+ const source=[main,parallel,distinct],original=JSON.stringify(source);
+ const result=sourceRailOverview(source,{preferred:[main,parallel,distinct],guides:[[[127,36],[127.02,36.001]]]});
+ const edge=(a,b)=>[a.join(','),b.join(',')].sort().join('|');
+ const allowed=new Set(source.flatMap(path=>path.slice(1).map((p,i)=>edge(path[i],p))));
+ const actual=result.paths.flatMap(path=>path.slice(1).map((p,i)=>edge(path[i],p)));
+ assert.ok(actual.includes(edge(...distinct)));
+ assert.ok(actual.every(e=>allowed.has(e)));
+ assert.ok(result.paths.length<3);
+ assert.equal(JSON.stringify(source),original);
+ const p=result.snap({lon:127.005,lat:36.00008,heading:0});
+ assert.ok(Math.abs(p.lat-36)<1e-7);
+});
