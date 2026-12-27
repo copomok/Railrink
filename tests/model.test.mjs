@@ -661,6 +661,13 @@ test('overview derives source strokes and bounded tapers, keeping both Cheongju 
  const beforeDegrees=degrees(sourcePaths),afterDegrees=degrees(passengerDisplayGeometry(model));
  const countOpen=graph=>[...graph.values()].filter(neighbors=>neighbors.size===1).length;
  assert.ok(countOpen(afterDegrees)<countOpen(beforeDegrees)*.55,'collapsed approach gaps should be significantly reduced');
+ // Cheonan's south-west approach diverges before aligning with the retained
+ // station spine. Keep both verified source bends rather than stopping short.
+ for(const point of ['127.143681,36.804712','127.143717,36.804678']){
+  assert.ok(afterDegrees.get(point)?.size>=2,'Cheonan approach cut: '+point);
+  assert.ok(joins.some(join=>join.from?.join(',')===point),'Cheonan verified bend merge: '+point);
+ }
+ assert.ok(drawn.has(key([127.143681,36.804712],[127.144642,36.805675])));
  for(const join of joins){
   assert.ok(afterDegrees.get(join.path[0].join(','))?.size>=2,'the approach must reach its join');
   assert.ok(afterDegrees.get(join.path.at(-1).join(','))?.size>=2,'the representative must share the join anchor');
