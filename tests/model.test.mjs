@@ -885,3 +885,20 @@ test('three migrated East Sea station aliases select the newer real running plat
   assert.deepEqual(passengerDisplayStationCoordinate(model,station),before);
  }
 });
+
+test('2067 runs through Jeongeup on the simplified display without a false turnaround',()=>{
+ const train=model.trains.find(t=>String(t.no)==='2067');
+ const raw=trainDisplayRoute(model,train),display=passengerTrainRoute(model,train);
+ assert.deepEqual(display.paths.map(p=>p.map(x=>x.coord)),raw.paths.map(p=>p.map(x=>x.coord)));
+ const stop=display.paths.flat().find(p=>p.name==='정읍');
+ assert.ok(stop.displayEdge?.length>1,'motion follows the display approach without changing the original distances');
+ const local=display.visiblePaths.flat().filter(p=>p.coord.lat>35.55&&p.coord.lat<35.59);
+ assert.ok(local.length>4);
+ assert.ok(local.every(({coord},i)=>!i||coord.lat<=local[i-1].coord.lat));
+ const main=passengerDisplayGeometry(model).flatMap(path=>path.slice(1).map((b,i)=>[path[i],b])).filter(([a,b])=>{
+  const t=(35.5736-a[1])/(b[1]-a[1]);
+  return t>0&&t<1&&Math.abs(a[0]+(b[0]-a[0])*t-126.839507)<.003;
+ });
+ assert.equal(main.length,1,'one passenger corridor through Jeongeup');
+
+});

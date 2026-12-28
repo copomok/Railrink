@@ -688,17 +688,22 @@ function passengerOverview(model){
   for(const route of model.data.mainlineMap?.routes||[])for(const ids of route.segmentSources||[])
    for(const i of ids||[]){if(!families.has(i))families.set(i,new Set());families.get(i).add(route.line);}
   const layouts=stationLayouts(network);
-  const hubs=network.stations.filter(station=>station.platformNumbers.size>=5||station.name==='평택').flatMap(station=>{
+  const hubs=network.stations.filter(station=>station.platformNumbers.size>=4).flatMap(station=>{
    const corridors=layouts.get(station.name)?.corridors||[];
    const riverside=station.name==='전주';
    const minLanes=riverside?2:3;
    if(!corridors.some(corridor=>corridor.lanes.length>=minLanes))return [];
    const limit=stationTrackLimit(station.name,station.platformNumbers.size)||220;
    return [{name:station.name,coord:station.coord,minLanes,radius:riverside?1600:Math.min(900,Math.max(600,limit+400)),
-    tolerance:riverside?85:Math.min(210,Math.max(140,limit*.55)),corridors,
+    tolerance:riverside?85:station.platformNumbers.size===4&&station.name!=='평택'?75:Math.min(210,Math.max(140,limit*.55)),corridors,
+    duplicatePlatformEdges:station.name==='정읍'?[[[126.837815,35.572164],[126.841557,35.576527]]]:[],
     preferredSpine:riverside?[
      [[127.112646,35.821906],[127.111671,35.812574]],
      [[127.112646,35.821906],[127.112035,35.82751]],
+    ]:station.name==='정읍'?[
+     [[126.841046,35.575479],[126.83979,35.573965]],
+     [[126.83979,35.573965],[126.838577,35.57254]],
+     [[126.838577,35.57254],[126.83785,35.571708]],
     ]:[],
    }];
   });
@@ -741,7 +746,7 @@ export function passengerDisplayStationCoordinate(model,station,trackAnchor){
  }
  // A large hub has one display location independent of the selected train.
  // The train marker and route still use their own original motion geometry.
- const hub=(station.platformNumbers?.size||0)>=5||station.name==='평택';
+ const hub=(station.platformNumbers?.size||0)>=4;
  const coordinate=overview.snapStation(station.coord,station.name,hub?null:trackAnchor);
  // A platform-specific approach can lie outside the simplified overview.
  // Retain the verified general station point rather than hiding a selected stop.
@@ -784,8 +789,81 @@ export function passengerDisplayWaypointStation(model,waypoint){
  return verified?station:null;
 }
 
+const overviewTrainRoutes=new WeakMap();
+
+// Remove the out-and-back caused by a representative stop endpoint followed
+// by an estimated return to the same approach. A continuing source edge on
+// the far side of the stop distinguishes this from a real reversal.
+function overviewStationThroughPath(path){
+ const points=path.map(point=>({...point}));
+ const pieces=[];
+ for(let i=1;i<points.length-2;i++){
+  const stop=points[i],before=points[i-1],returnTo=points[i+1];
+  if(!stop.stop||stop.fixedAnchor||!returnTo.unconfirmedEdge||returnTo.name)continue;
+  const p=before.coord,q=stop.coord,r=returnTo.coord;
+  const arrive=distanceKm(p,q),back=distanceKm(q,r),cross=distanceKm(p,r);
+  if(back<.05||back>1.5||cross+back-arrive>.035||cross>=arrive)continue;
+  const approach=stationTrackProjection([r.lon,r.lat],[p.lon,p.lat],[q.lon,q.lat],65);
+  if(!approach)continue;
+  for(let j=i+2;j<points.length&&!points[j].name;j++){
+   const x=points[j-1].coord,y=points[j].coord;
+   if(distanceKm(y,q)>1.8)break;
+   if(points[j].unconfirmedEdge)continue;
+   const point=stationTrackProjection([q.lon,q.lat],[x.lon,x.lat],[y.lon,y.lat],65)?.point;
+   if(!point)continue;
+   if(distanceKm(p,y)<=arrive||distanceKm(r,y)<=back)break;
+   const [lon,lat]=point,anchor={lon,lat};
+   pieces.push({first:i-1,stop:i,last:j,inbound:[p,...points.slice(i+1,j).map(point=>point.coord),anchor],outbound:[anchor,y]});
+   i=j;
+   break;
+  }
+ }
+ return pieces;
+}
+
+function applyOverviewStationRepairs(path){
+ const outbound=overviewStationThroughPath(path);
+ const reversed=[...path].reverse().map((point,i,array)=>({...point,unconfirmedEdge:array[i-1]?.unconfirmedEdge}));
+ for(const fix of overviewStationThroughPath(reversed)){
+  const end=path.length-1,first=end-fix.last,last=end-fix.first;
+  if(!outbound.some(piece=>piece.first<last&&first<piece.last))
+   outbound.push({first,stop:end-fix.stop,last,inbound:[...fix.outbound].reverse(),outbound:[...fix.inbound].reverse()});
+ }
+ if(!outbound.length)return {motion:path,visible:path};
+ const motion=path.map(point=>({...point})),visible=[];
+ const mapLeg=(first,last,shape)=>{
+  const divide=coords=>coords.reduce((out,point,i)=>[...out,i?out.at(-1)+distanceKm(coords[i-1],point):0],[]);
+  const actual=divide(path.slice(first,last+1).map(point=>point.coord)),shown=divide(shape);
+  const sample=t=>{
+   const i=shown.findIndex((d,i)=>i>0&&d>=t);
+   if(i<1)return shape.at(-1);
+   const f=(t-shown[i-1])/(shown[i]-shown[i-1]||1),a=shape[i-1],b=shape[i];
+   return {lon:a.lon+(b.lon-a.lon)*f,lat:a.lat+(b.lat-a.lat)*f};
+  };
+  for(let i=1;i<actual.length;i++){
+   const from=actual[i-1]/(actual.at(-1)||1)*shown.at(-1),to=actual[i]/(actual.at(-1)||1)*shown.at(-1);
+   motion[first+i].displayEdge=[sample(from),...shape.filter((_,j)=>shown[j]>from&&shown[j]<to),sample(to)];
+  }
+ };
+ let cursor=0;
+ for(const {first,stop,last,inbound,outbound:leave} of outbound.sort((a,b)=>a.first-b.first)){
+  visible.push(...path.slice(cursor,first),...inbound.map(coord=>({coord})),...leave.slice(1).map(coord=>({coord})));
+  mapLeg(first,stop,inbound);
+  mapLeg(stop,last,leave);
+  cursor=last+1;
+ }
+ visible.push(...path.slice(cursor));
+ return {motion,visible};
+}
+
 export function passengerTrainRoute(model,train){
- return passengerLayer(model).adapt(trainDisplayRoute(model,train));
+ const route=trainDisplayRoute(model,train);
+ let display=overviewTrainRoutes.get(route);
+ if(display)return display;
+ const paths=route.paths.map(applyOverviewStationRepairs);
+ display={...route,paths:paths.map(path=>path.motion),visiblePaths:paths.map(path=>path.visible)};
+ overviewTrainRoutes.set(route,display);
+ return display;
 }
 
 export function trainDisplayRoute(model,train){return trainTrackRoute(model,train,true);}
