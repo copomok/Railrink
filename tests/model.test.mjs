@@ -793,14 +793,14 @@ test('all displayed station icons are attached to a drawn rail near the station'
     i>0&&stationTrackProjection(point,path[i-1],b,.02))),station.name+' selected stop off rail');
   }
  }
- assert.equal(selectedNames.size,379);
+ assert.equal(selectedNames.size,382);
  assert.deepEqual(selectedMissing,unresolvedPassenger);
  // Older route-only aliases are separately tracked; they were not present
  // in the station network even before the representative-line redesign.
  assert.deepEqual(unmapped,new Set([
-  '옥산','중동','화산','렴성','양구','춘천','가평','호평',
+  '옥산','중동','화산','양구','춘천','가평','호평',
   '용천','염주인광','박천','남개성','북숙천','석천','장림','룡포','두단','개풍',
-  '만포','시중','강계','성간','송원','전천','동신','희천','향산','정평','금야','고원',
+  '만포','시중','강계','성간','송원','전천','동신','정평','금야','고원',
   '금천','온산','모리온','블라디보스토크',
  ]));
 });
@@ -845,7 +845,7 @@ test('both Songrim service stations retain distinct current-game identities and 
 test('verified current-game service aliases select the existing station markers only',async()=>{
  const {passengerDisplayWaypointStation,passengerDisplayStationCoordinate}=await import('../js/rail-map.js');
  const {stationTrackProjection}=await import('../js/rail-infrastructure.js');
- const cases=[['안변','안변읍','1125899949178882'],['고산','고산읍','1125899949047810'],['세포','세포읍','1125899948916738'],['통천','통천읍','1125899943411714'],['청단','청단읍','1125899951013890'],['함주','함주읍','1125899949965314']];
+ const cases=[['안변','안변읍','1125899949178882'],['고산','고산읍','1125899949047810'],['세포','세포읍','1125899948916738'],['통천','통천읍','1125899943411714'],['청단','청단읍','1125899951013890'],['함주','함주읍','1125899949965314'],['향산','향산읍','1125899947212802'],['희천','희천제사공장','1125899947081730'],['렴성','조선반도;한반도','1125899974868994']];
  const currentRoutes=JSON.parse(fs.readFileSync(path.join(sourceRoot,'data/nimbi_ingame_line_routes.json'),'utf8')).lines;
  const network=buildRailNetwork(model),paths=passengerDisplayGeometry(model);
  for(const [name,label,id] of cases){

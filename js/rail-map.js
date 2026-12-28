@@ -749,7 +749,7 @@ export function passengerDisplayStationCoordinate(model,station,trackAnchor){
 }
 
 // Current game services use these station names while the retained overview
-// uses the corresponding 읍 labels at the exact same station coordinates.
+// uses older labels at the exact same station coordinates.
 // Resolve selected-stop decoration only; neither routing nor station names
 // (including the detailed station map) are modified.
 const reviewedPassengerWaypointAliases=new Map([
@@ -759,6 +759,11 @@ const reviewedPassengerWaypointAliases=new Map([
  ['통천',['통천읍','1125899943411714']],
  ['청단',['청단읍','1125899951013890']],
  ['함주',['함주읍','1125899949965314']],
+ ['향산',['향산읍','1125899947212802']],
+ // Historical labels represent the unique same-location stations on the
+ // Manpo and Wonsan–Yanggu service corridors respectively.
+ ['희천',['희천제사공장','1125899947081730']],
+ ['렴성',['조선반도;한반도','1125899974868994']],
 ]);
 export function passengerDisplayWaypointStation(model,waypoint){
  const network=buildRailNetwork(model);
