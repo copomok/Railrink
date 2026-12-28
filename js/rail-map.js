@@ -749,7 +749,7 @@ export function passengerDisplayStationCoordinate(model,station,trackAnchor){
 }
 
 // Current game services use these station names while the retained overview
-// uses older labels at the exact same station coordinates.
+// uses older labels for the same verified station identities.
 // Resolve selected-stop decoration only; neither routing nor station names
 // (including the detailed station map) are modified.
 const reviewedPassengerWaypointAliases=new Map([
@@ -764,6 +764,10 @@ const reviewedPassengerWaypointAliases=new Map([
  // Manpo and Wonsan–Yanggu service corridors respectively.
  ['희천',['희천제사공장','1125899947081730']],
  ['렴성',['조선반도;한반도','1125899974868994']],
+ // Explicit timetable aliases with a separately checked older map center.
+ ['정평',['정평읍','1125900073828360',{lon:127.388739,lat:39.793552}]],
+ ['금야',['금야읍','1125899943542788',{lon:127.228396,lat:39.548766}]],
+ ['고원',['고원읍','1125900075008002',{lon:127.239305,lat:39.441617}]],
 ]);
 export function passengerDisplayWaypointStation(model,waypoint){
  const network=buildRailNetwork(model);
@@ -771,9 +775,13 @@ export function passengerDisplayWaypointStation(model,waypoint){
  if(direct)return direct;
  const alias=reviewedPassengerWaypointAliases.get(waypoint.stationName||waypoint.name);
  if(!alias||latestSourceVersion(model)!=='9ef9cd8bec9a773e43830e11d07ea7a2f3b1206f4faa7b374e5e08adbbf61530')return null;
- const [label,id]=alias,station=network.stationByName.get(label);
+ const [label,id,oldCenter]=alias,station=network.stationByName.get(label);
  const game=model.data.latestMap.stations.find(s=>s.id===id&&s.name===(waypoint.stationName||waypoint.name));
- return station&&game&&distanceKm(station.coord,game)<=.002?station:null;
+ if(!station||!game)return null;
+ // Only these separately verified legacy coordinates may differ from the
+ // current station center; never widen the default exact-location gate.
+ const verified=oldCenter?distanceKm(station.coord,oldCenter)<=.002&&distanceKm(station.coord,game)<=.125:distanceKm(station.coord,game)<=.002;
+ return verified?station:null;
 }
 
 export function passengerTrainRoute(model,train){
