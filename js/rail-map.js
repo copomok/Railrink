@@ -756,6 +756,9 @@ const reviewedPassengerWaypointAliases=new Map([
  ['안변',['안변읍','1125899949178882']],
  ['고산',['고산읍','1125899949047810']],
  ['세포',['세포읍','1125899948916738']],
+ ['통천',['통천읍','1125899943411714']],
+ ['청단',['청단읍','1125899951013890']],
+ ['함주',['함주읍','1125899949965314']],
 ]);
 export function passengerDisplayWaypointStation(model,waypoint){
  const network=buildRailNetwork(model);
