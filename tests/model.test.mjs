@@ -96,14 +96,14 @@ test('both apps consume the original files and one shared railway domain',()=>{
   assert.ok(sharedFiles().includes('js/shared/nimbi_rail_domain.js'));
   assert.ok(sharedFiles().includes('data/nimbi_global_schedule_revision.js'));
   assert.ok(ticketExcludedFiles.every(file=>!sharedFiles().includes(file)));
-  assert.ok(sharedFiles().length<=31);
+  assert.ok(sharedFiles().length<=31+Number(sharedFiles().includes('data/nimbi_current_metro_geometry.js')));
   assert.ok(sharedFiles().includes('data/nimbi_incident_plan.js'));
   assert.ok(context.RailData.incident);
   assert.ok(sharedFiles().includes('data/nimbi_mainline_map.js'));
   assert.ok(sharedFiles().includes('data/nimbi_latest_map.js'));
   assert.ok(fs.statSync(path.join(sourceRoot,'data/nimbi_mainline_map.js')).size<330*1024);
   assert.ok(sharedFiles().reduce((bytes,file)=>bytes+fs.statSync(path.join(sourceRoot,file)).size,0)<6*1024*1024);
-  const network=buildRailNetwork(model);assert.equal(network.source.kind,'nimby-map-lines-exact-topology');assert.equal(network.source.mainlineOnly,false);assert.equal(network.source.routeSelectionMainlineOnly,true);assert.equal(network.source.routeCount,56);assert.equal(network.source.rawTrackCount,12980);assert.equal(network.source.exactTrackGeometry,true);assert.equal(network.source.syntheticEdgeCount,0);assert.equal(network.source.verifiedTopologyLinkCount,8);assert.equal(network.source.verifiedBypassCount,2);assert.equal(network.source.passThroughVariantCount,1);assert.equal(network.source.verifiedSegments,181);assert.equal(network.source.routeConfirmedSegments,28);assert.equal(network.source.representativeSegments,266);assert.equal(network.geometry.length,12980);assert.equal(network.topologyGeometry.length,8);assert.equal(network.renderGeometry.length,12998);
+  const network=buildRailNetwork(model);assert.equal(network.source.kind,'nimby-map-lines-exact-topology');assert.equal(network.source.mainlineOnly,false);assert.equal(network.source.routeSelectionMainlineOnly,true);assert.equal(network.source.routeCount,56);assert.equal(network.source.rawTrackCount,12980);assert.equal(network.source.exactTrackGeometry,true);assert.equal(network.source.syntheticEdgeCount,0);assert.equal(network.source.verifiedTopologyLinkCount,8);assert.equal(network.source.verifiedBypassCount,2);assert.equal(network.source.passThroughVariantCount,1);assert.equal(network.source.verifiedSegments,181);assert.equal(network.source.routeConfirmedSegments,28);assert.equal(network.source.representativeSegments,266);assert.equal(network.geometry.length,12980);assert.equal(network.topologyGeometry.length,8);assert.equal(network.renderGeometry.length,12998+(network.metroGeometry?.length||0));
   assert.ok(context.RailData.mainlineMap.routes.every(route=>!/(도시철도|광주1호선|서울[1-9]호선)/.test(route.line)));
   for(const number of ['2038','8039','1142','1198']){const train=model.trains.find(item=>String(item.no)===number),route=trainTrackRoute(model,train);const gaps={'2038':1,'1198':2}[number]||0;assert.equal(route.paths.length,gaps+1,number);assert.equal(route.missingSegments,gaps,number);assert.ok(route.fallbackSegments>0,number);assert.equal(route.verified,false,number);}
   const daejeonAnchor=no=>trainTrackRoute(model,model.trains.find(item=>String(item.no)===no)).waypoints.find(point=>point.name==='대전').trackAnchor;
@@ -901,4 +901,19 @@ test('2067 runs through Jeongeup on the simplified display without a false turna
  });
  assert.equal(main.length,1,'one passenger corridor through Jeongeup');
 
+});
+
+// Current metro additions are display-only for the ticket app; intercity routing stays unchanged.
+test('current verified metro paths are shared display tracks, not intercity routing edges',()=>{
+ const proof=context.RailData.currentMetroGeometry;
+ if(!proof)return;
+ const network=buildRailNetwork(model);
+ assert.equal(network.metroGeometry.length,proof.segments.length);
+ assert.ok(!sharedFiles().includes('data/nimbi_current_geo_map.js'));
+ assert.ok(!sharedFiles().includes('data/nimbi_metro_20270101_update.js'));
+ for(const segment of proof.segments){
+  assert.ok(network.metroGeometry.some(path=>JSON.stringify(path)===JSON.stringify(segment.points)));
+  assert.ok(!network.routingGeometry.some(path=>JSON.stringify(path)===JSON.stringify(segment.points)));
+ }
+ assert.equal(network.source.currentMetroGeoSource,proof.source.geoSha256);
 });
