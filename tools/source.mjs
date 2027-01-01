@@ -20,7 +20,8 @@ export const ticketExcludedFiles = Object.freeze([
   'data/nimbi_station_history.js',
   'data/nimbi_rail_notices.js',
   'data/nimbi_current_geo_map.js',
-  'data/nimbi_metro_20270101_update.js'
+  'data/nimbi_metro_20270101_update.js',
+  'data/nimbi_metro_20270101_followup.js'
 ]);
 export function sharedFiles() {
   const html = fs.readFileSync(path.join(sourceRoot, 'index.html'), 'utf8');
@@ -36,7 +37,7 @@ export function sharedFiles() {
   if (files.some(f => !/^(data|js)\/[\w/.-]+\.js$/.test(f) || f.includes('..'))) throw new Error('Invalid shared file path');
   return files;
 }
-export function railDataSource(){return `window.RailData=Object.freeze({trains:ALL_TRAINS,grades:GL,gradeMatch,colors:GRADE_COLORS,classes:SEAT_CLASSES,discounts:DISCOUNTS,stops:NIMBI_Demand.getStops,fare:calcFare,discount:applyDiscount,formation:getFormationType,cars:getCarComposition,classCars:getCarsForClass,seatId,inventory:getSeatInventoryState,forecast:_delayForecast,platform:_realPlatform,virtualSeats:generateVirtualBookings,bookedSeats:getBookedSeats,invalidate:invalidateCongestion,duration:durMin,coordinate:_stnCoord,nearbyTrainStations:typeof _nearbyTrainStations==='function'?_nearbyTrainStations:null,isPass:isPassStop,distance:routeDistanceKm,stationDB:STATION_DB,mainlineMap:globalThis.NIMBI_MAINLINE_MAP||null,latestMap:globalThis.NIMBI_LATEST_MAP||null,currentMetroGeometry:globalThis.NIMBI_CURRENT_METRO_GEOMETRY||null,incident:globalThis.NIMBI_INCIDENT||null,setSimulation:enabled=>{_simDelayOn=!!enabled;},delayState:_simState,delayAt:_simDelayAtStop,delayPair:_simDelayPairAtStop});`;}
+export function railDataSource(){return `window.RailData=Object.freeze({trains:ALL_TRAINS,grades:GL,gradeMatch,colors:GRADE_COLORS,classes:SEAT_CLASSES,discounts:DISCOUNTS,stops:NIMBI_Demand.getStops,fare:calcFare,discount:applyDiscount,formation:getFormationType,cars:getCarComposition,classCars:getCarsForClass,seatId,inventory:getSeatInventoryState,forecast:_delayForecast,platform:_realPlatform,virtualSeats:generateVirtualBookings,bookedSeats:getBookedSeats,invalidate:invalidateCongestion,duration:durMin,coordinate:_stnCoord,nearbyTrainStations:typeof _nearbyTrainStations==='function'?_nearbyTrainStations:null,isPass:isPassStop,distance:routeDistanceKm,stationDB:STATION_DB,mainlineMap:globalThis.NIMBI_MAINLINE_MAP||null,latestMap:globalThis.NIMBI_LATEST_MAP||null,currentMetroGeometry:globalThis.NIMBI_CURRENT_METRO_GEOMETRY||null,draftMetroGeometry:globalThis.NIMBI_METRO_DRAFT_GEOMETRY||null,incident:globalThis.NIMBI_INCIDENT||null,setSimulation:enabled=>{_simDelayOn=!!enabled;},delayState:_simState,delayAt:_simDelayAtStop,delayPair:_simDelayPairAtStop});`;}
 export function runtimeSource() {
   return 'window.NIMBI_DISABLE_WEATHER = true;\n' + sharedFiles().map(f => `\n// Source: NIMBYRAILTABLE/${f}\n${fs.readFileSync(path.join(sourceRoot, f), 'utf8')}\n;`).join('\n') + railDataSource();
 }

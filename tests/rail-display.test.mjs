@@ -160,3 +160,13 @@ test('current metro multi-feature spans require continuous current source cells 
   const invalid=structuredClone(segment);mutate(invalid);assert.throws(()=>currentMetroSegments(wrap(invalid),geo));
  }
 });
+
+test('inactive draft metro source geometry is render-only and cannot create routing edges',async()=>{
+ const {draftMetroSegments}=await import('../js/rail-infrastructure.js');
+ const p=[[127,37],[127.001,37],[127.001,37.001]],c=p.map(a=>a.map(x=>Math.round(x*1e6)));
+ const proof={source:{geoSha256:'geo',timetableSha256:'time'},segments:[{active:false,points:p,sourcePathIds:[0,1],sourceSpans:[{sourcePathId:0,start:0,end:1,entryCell:c[0],exitCell:c[1]},{sourcePathId:1,start:1,end:2,entryCell:c[1],exitCell:c[2]}],junctionProof:[{cell:c[1],fromPathId:0,toPathId:1,projectionDiscrepancyMetres:.02,turnAngleDeg:.5}]}]};
+ const geo={source:{sha256:'geo'},tracks:[[p[0],p[1]],[p[1],p[2]]]};
+ assert.equal(draftMetroSegments(proof,geo).length,1);
+ const layers=railLayers([],null,null,proof);assert.deepEqual(layers.draftMetroGeometry,[p]);assert.deepEqual(layers.renderGeometry,[p]);assert.deepEqual(layers.routingGeometry,[]);
+ for(const modify of [d=>d.active=true,d=>d.sourceSpans[1].start=0,d=>d.junctionProof[0].cell=c[2],d=>d.junctionProof[0].projectionDiscrepancyMetres=1]){const bad=structuredClone(proof);modify(bad.segments[0]);assert.throws(()=>draftMetroSegments(bad,geo));}
+});

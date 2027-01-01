@@ -917,3 +917,13 @@ test('current verified metro paths are shared display tracks, not intercity rout
  }
  assert.equal(network.source.currentMetroGeoSource,proof.source.geoSha256);
 });
+
+test('inactive draft metro paths share background geometry without becoming train service',()=>{
+ assert.ok(!sharedFiles().includes('data/nimbi_metro_20270101_followup.js'));
+ const proof=context.RailData.draftMetroGeometry;
+ if(!proof)return;
+ const network=buildRailNetwork(model);
+ assert.equal(network.draftMetroGeometry.length,proof.segments.length);
+ assert.ok(proof.segments.every(s=>s.active===false));
+ for(const s of proof.segments){assert.ok(network.draftMetroGeometry.some(p=>JSON.stringify(p)===JSON.stringify(s.points)));assert.ok(!network.routingGeometry.some(p=>JSON.stringify(p)===JSON.stringify(s.points)));}
+});
