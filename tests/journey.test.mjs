@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {ticketsView} from '../js/tickets.js';
 import {journeyState,upcomingJourneys,matchesStation} from '../js/journey.js';
 import {normalizeMixedTickets,seatSegments} from '../js/ticket-journey.js';
 const overnight={id:'night',status:'active',departure:'2026-10-29T14:50:00Z',dep:'23:50',arr:'0:20'};
@@ -32,4 +33,21 @@ test('station search accepts Korean, partial names, initials and normalized whit
  for(const query of ['서울','ㅅㅇ','ㅅ','서 울','서울'])assert.equal(matchesStation('서울',query),true);
  assert.equal(matchesStation('청량리','ㅊㄹㄹ'),true);
  assert.equal(matchesStation('서울','부산'),false);
+});
+
+test('purchase history renders tickets with retired services and missing travel dates',()=>{
+ const tickets=[
+  {...overnight,id:'retired',key:'old-service',departure:'2024-01-01T15:00:00Z',fromStn:'서울',toStn:'부산'},
+  {id:'refunded',status:'cancelled',fromStn:'수원',toStn:'대전'},
+ ];
+ const model={
+  read:()=>({tickets}),byKey:new Map(),data:{colors:{}},
+  incidentBlocked:()=>assert.fail('No timetable for a retired service'),
+ };
+ const html=ticketsView({model,esc:String,icon:()=>'',filter:'history'});
+ assert.match(html,/data-ticket-filter="history" aria-pressed="true"/);
+ assert.match(html,/2024\.01\.02/);
+ assert.match(html,/날짜 확인 필요/);
+ assert.match(html,/data-value="retired"/);
+ assert.match(html,/data-value="refunded"/);
 });

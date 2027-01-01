@@ -289,7 +289,7 @@ function ticketsPage(){
  const now=Date.now(),offline=!navigator.onLine;
  const delayState=t=>{const legs=boarding?.service.journey(t.id,now,offline)||[],exact=legs.find(l=>l.ticket.id===t.id);if(exact)return exact;return legs.length?{...legs[0],arrivalDelay:legs.at(-1).arrivalDelay,delayConfirmed:legs.every(leg=>leg.delayConfirmed)}:null;};
  main.innerHTML=ticketsView({model,esc,grade,won,icon,filter:ticketFilter,date:ticketDate,calendar:ticketCalendar,month:ticketMonth,delayState});
- main.querySelectorAll('[data-ticket-filter]').forEach(b=>b.onclick=()=>{ticketFilter=b.dataset.ticketFilter;ticketsPage();});
+ main.querySelectorAll('[data-ticket-filter]').forEach(b=>b.onclick=()=>{ticketFilter=b.dataset.ticketFilter;ticketDate='';ticketsPage();});
  if($('#history-status'))$('#history-status').onchange=e=>{ticketFilter=e.target.value;ticketsPage();};
  $('#calendar-toggle').onclick=()=>{ticketCalendar=!ticketCalendar;if(!ticketCalendar)ticketDate='';ticketsPage();};
  if($('#ticket-month'))$('#ticket-month').onchange=e=>{if(e.target.value){ticketMonth=e.target.value;ticketDate='';ticketsPage();}};
