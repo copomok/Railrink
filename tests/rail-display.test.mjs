@@ -147,3 +147,16 @@ test('overview restores a short saved turnout through intermediate source vertic
  for(const key of edges(omitted))assert.ok(visible.has(key),key);
  assert.equal(result.joins.length,0);
 });
+
+test('current metro multi-feature spans require continuous current source cells and connected prior track ID evidence',async()=>{
+ const {currentMetroSegments}=await import('../js/rail-infrastructure.js');
+ const p=[[127,37],[127.001,37],[127.001,37.001]],c=p.map(a=>a.map(x=>Math.round(x*1e6)));
+ const segment={family:'test',lineId:'1',a:'2',b:'3',points:p,sourcePathIds:[0,1],geometrySourceSha256:'geo',priorRawTrackIds:['11','12','13'],priorRawSourceSha256:'a'.repeat(64),sourceSpans:[{sourcePathId:0,start:0,end:1,entryCell:c[0],exitCell:c[1]},{sourcePathId:1,start:1,end:2,entryCell:c[1],exitCell:c[2]}],junctionProof:[{cell:c[1],fromPathId:0,toPathId:1,rawTrackIds:['11','12']}]};
+ const wrap=s=>({source:{geoSha256:'geo',timetableSha256:'time'},families:['test'],segments:[s]});
+ const geo={source:{sha256:'geo'},tracks:[[p[0],p[1]],[p[1],p[2]]]};
+ assert.equal(currentMetroSegments(wrap(segment),geo).length,1);
+ assert.deepEqual(railLayers([],null,wrap(segment)).routingGeometry,[]);
+ for(const mutate of [s=>delete s.sourceSpans,s=>s.sourceSpans[1].start=0,s=>s.sourceSpans[1].entryCell=c[2],s=>s.junctionProof[0].rawTrackIds=['11','13'],s=>s.junctionProof[0].rawTrackIds=['99','12'],s=>s.sourceSpans[1].end=1,s=>s.points[2]=[127.02,37.01]]){
+  const invalid=structuredClone(segment);mutate(invalid);assert.throws(()=>currentMetroSegments(wrap(invalid),geo));
+ }
+});
