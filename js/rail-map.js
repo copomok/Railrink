@@ -183,9 +183,42 @@ function stationRoute(model,from,to,line='',grade='',sharedApproach=false){
   const geometry=raw&&raw.map(([lon,lat])=>({lon,lat}));
   const route=geometry?{geometry,line:jeolla?'전라선':'경전선',representative:west||gui,confirmed:east||imsil}:
    daejeonHighSpeedApproach(model,start,end,resolveStationRoute(model,start,end,line,grade));
-  cache.set(key,cheonanStationRoute(model,start,end,line,grade,route,sharedApproach)||route);
+  const adjusted=restoreVerifiedRepresentativeCurve(model,start,end,route);
+  cache.set(key,cheonanStationRoute(model,start,end,line,grade,adjusted,sharedApproach)||adjusted);
  }
  return cache.get(key);
+}
+
+// These representative chords skip original vertices. Restore only the
+// verified saved chains, in either service direction; never infer gaps.
+const verifiedRepresentativeCurves=[
+ ['경부고속선','구미','남대구',[[128.388821,36.011703],[128.391048,36.003115],[128.389552,35.992289],[128.389613,35.961067]]],
+ ['서산선','향남','청북',[[126.900567,37.117389],[126.900399,37.107905],[126.902172,37.096317],[126.904095,37.087959],[126.906194,37.051349]]],
+ ['강릉선','진부','대관령',[[128.55441,37.630561],[128.558671,37.634723],[128.56796,37.644229],[128.574425,37.652472]]],
+ ['경의선','문산','일산',[[126.770872,37.733649],[126.765498,37.722111],[126.762646,37.715727],[126.76159,37.713059],[126.761195,37.711336]]],
+ ['경의선','문산','일산',[[126.761195,37.711336],[126.761019,37.707696],[126.7611,37.703727],[126.761156,37.693155],[126.761186,37.689058],[126.761577,37.687092]]],
+ ["경부선","옥천","판암",[[127.490358,36.339204],[127.487854,36.337573],[127.485434,36.335354],[127.479309,36.332331],[127.475706,36.329603]]]
+];
+function restoreVerifiedRepresentativeCurve(model,start,end,route){
+ if(!route?.representative||
+  latestSourceVersion(model)!=='9ef9cd8bec9a773e43830e11d07ea7a2f3b1206f4faa7b374e5e08adbbf61530')return route;
+ const rows=verifiedRepresentativeCurves.filter(([line,a,b])=>route.line===line&&edgeKey(start.name,end.name)===edgeKey(a,b));
+ if(!rows.length)return route;
+ const source=sourceEdges(buildRailNetwork(model),true);
+ let geometry=route.geometry;
+ for(const row of rows){
+  const chain=row[3].map(([lon,lat])=>({lon,lat}));
+  if(!chain.slice(1).every((point,i)=>supportedSourceEdge(source,chain[i],point)))continue;
+  const keys=chain.map(coordKey);
+  for(let i=1;i<geometry.length;i++){
+   const a=coordKey(geometry[i-1]),b=coordKey(geometry[i]);
+   const forward=a===keys[0]&&b===keys.at(-1),reverse=a===keys.at(-1)&&b===keys[0];
+   if(!forward&&!reverse)continue;
+   const interior=chain.slice(1,-1);
+   geometry=[...geometry.slice(0,i),...(forward?interior:interior.reverse()),...geometry.slice(i)];break;
+  }
+ }
+ return geometry===route.geometry?route:{...route,geometry};
 }
 
 function cheonanStationRoute(model,start,end,line,grade,base,sharedApproach){
@@ -707,7 +740,8 @@ function passengerOverview(model){
     ]:[],
    }];
   });
-  state.overview=sourceRailOverview(network.renderGeometry,{
+  const localMetroOnly=new Set(network.localMetroDisplayGeometry||[]);
+  state.overview=sourceRailOverview(network.renderGeometry.filter(path=>!localMetroOnly.has(path)),{
    preferred:state.layer.paths,guides:state.authored,families,hubs,hideLocalRail:true,
    required:[...state.topology,...network.recoveredDisplayGeometry,...state.reviewed],
   });

@@ -927,3 +927,115 @@ test('inactive draft metro paths share background geometry without becoming trai
  assert.ok(proof.segments.every(s=>s.active===false));
  for(const s of proof.segments){assert.ok(network.draftMetroGeometry.some(p=>JSON.stringify(p)===JSON.stringify(s.points)));assert.ok(!network.routingGeometry.some(p=>JSON.stringify(p)===JSON.stringify(s.points)));}
 });
+
+
+test('Gumi–Namdaegu trains use the verified source curve in both directions instead of the old chord',()=>{
+ const chain=[[128.388821,36.011703],[128.391048,36.003115],[128.389552,35.992289],[128.389613,35.961067]];
+ const key=(a,b)=>[a.join(','),b.join(',')].sort().join('|');
+ const raw=new Set(buildRailNetwork(model).geometry.flatMap(path=>path.slice(1).map((p,i)=>key(path[i],p))));
+ assert.ok(chain.slice(1).every((p,i)=>raw.has(key(chain[i],p))));
+ let count=0;
+ for(const train of model.trains){
+  if(!train.line.split('·').includes('경부고속선'))continue;
+  const names=train.stops.map(s=>s.s),a=names.indexOf('구미'),b=names.indexOf('남대구');
+  if(a<0||b<0||Math.abs(a-b)!==1)continue;
+  const desired=a<b?chain:[...chain].reverse();
+  const expected=desired.map(p=>p.join(','));
+  for(const route of [trainTrackRoute(model,train),trainDisplayRoute(model,train),passengerTrainRoute(model,train)]){
+   const path=route.paths.find(p=>p.some(x=>x.coord.lon===desired[0][0]&&x.coord.lat===desired[0][1]));
+   assert.ok(path,train.no);
+   const at=path.findIndex(x=>x.coord.lon===desired[0][0]&&x.coord.lat===desired[0][1]);
+   assert.deepEqual(path.slice(at,at+chain.length).map(x=>[x.coord.lon,x.coord.lat].join(',')),expected,train.no);
+   assert.ok(path.slice(at+1,at+chain.length).every(p=>!p.unconfirmedEdge),train.no);
+  }
+  count++;
+ }
+ assert.ok(count>200,count);
+});
+
+test('Hyangnam–Cheongbuk and Jinbu–Daegwallyeong passenger routes use their saved curved rails',()=>{
+ const cases=[
+  ['서산선','향남','청북',[[126.900567,37.117389],[126.900399,37.107905],[126.902172,37.096317],[126.904095,37.087959],[126.906194,37.051349]]],
+  ['강릉선','진부','대관령',[[128.55441,37.630561],[128.558671,37.634723],[128.56796,37.644229],[128.574425,37.652472]]]
+ ];
+ const key=(a,b)=>[a.join(','),b.join(',')].sort().join('|');
+ const raw=new Set(buildRailNetwork(model).geometry.flatMap(path=>path.slice(1).map((p,i)=>key(path[i],p))));
+ for(const [line,from,to,chain] of cases){
+  assert.ok(chain.slice(1).every((p,i)=>raw.has(key(chain[i],p))),line);
+  let matches=0;const directions=new Set();
+  for(const train of model.trains){
+   if(!train.line.split('·').includes(line))continue;
+   const names=train.stops.map(s=>s.s),a=names.indexOf(from),b=names.indexOf(to);
+   if(a<0||b<0||Math.abs(a-b)!==1)continue;
+   const desired=a<b?chain:[...chain].reverse(),expected=desired.map(p=>p.join(','));
+   for(const route of [trainTrackRoute(model,train),trainDisplayRoute(model,train),passengerTrainRoute(model,train)]){
+    const path=route.paths.find(p=>p.some(x=>x.coord.lon===desired[0][0]&&x.coord.lat===desired[0][1]));
+    assert.ok(path,line+' '+train.no);
+    const at=path.findIndex(x=>x.coord.lon===desired[0][0]&&x.coord.lat===desired[0][1]);
+    assert.deepEqual(path.slice(at,at+chain.length).map(x=>[x.coord.lon,x.coord.lat].join(',')),expected,line+' '+train.no);
+    assert.ok(path.slice(at+1,at+chain.length).every(p=>!p.unconfirmedEdge),line+' '+train.no);
+   }
+   matches++;directions.add(a<b);
+  }
+  assert.ok(matches>0,line);assert.equal(directions.size,2,line);
+ }
+});
+test('Ilsan–Munsan uses both-direction original source curves',()=>{
+ const cases=[
+ ['경의선','문산','일산',[[126.770872,37.733649],[126.765498,37.722111],[126.762646,37.715727],[126.76159,37.713059],[126.761195,37.711336]]],
+ ['경의선','문산','일산',[[126.761195,37.711336],[126.761019,37.707696],[126.7611,37.703727],[126.761156,37.693155],[126.761186,37.689058],[126.761577,37.687092]]]
+ ];
+ const key=(a,b)=>[a.join(','),b.join(',')].sort().join('|');
+ const raw=new Set(buildRailNetwork(model).geometry.flatMap(path=>path.slice(1).map((p,i)=>key(path[i],p))));
+ for(const [line,from,to,chain] of cases){
+  assert.ok(chain.slice(1).every((p,i)=>raw.has(key(chain[i],p))),line);
+  let count=0;const dirs=new Set();
+  for(const train of model.trains){
+   if(!train.line.split('·').includes(line))continue;
+   const names=train.stops.map(s=>s.s),a=names.indexOf(from),b=names.indexOf(to);
+   if(a<0||b<0||Math.abs(a-b)!==1)continue;
+   for(const route of [trainTrackRoute(model,train),trainDisplayRoute(model,train),passengerTrainRoute(model,train)]){
+    const paths=route.paths.map(p=>p.map(x=>[x.coord.lon,x.coord.lat].join(',')));
+    const f=chain.map(p=>p.join(',')),r=[...f].reverse();
+    const path=paths.find(p=>p.includes(f[0])&&p.includes(f.at(-1)));
+    assert.ok(path,line+' '+train.no);
+    const forward=path.indexOf(f[0])<path.indexOf(f.at(-1)),expected=forward?f:r,at=path.indexOf(expected[0]);
+    assert.deepEqual(path.slice(at,at+chain.length),expected,line+' '+train.no);
+    const rawPath=route.paths[paths.indexOf(path)];
+    assert.ok(rawPath.slice(at+1,at+chain.length).every(p=>!p.unconfirmedEdge),line+' '+train.no);
+    dirs.add(forward);
+   }
+   count++;
+  }
+  assert.ok(count>0,line);assert.equal(dirs.size,2,line);
+ }
+});
+
+
+test('Okcheon–Panam restores the raw curved running path for 17 affected services without changing the already-confirmed opposite direction',()=>{
+ const chain=[[127.490358,36.339204],[127.487854,36.337573],[127.485434,36.335354],[127.479309,36.332331],[127.475706,36.329603]];
+ const key=(a,b)=>[a.join(','),b.join(',')].sort().join('|');
+ const raw=new Set(buildRailNetwork(model).geometry.flatMap(path=>path.slice(1).map((p,i)=>key(path[i],p))));
+ assert.ok(chain.slice(1).every((p,i)=>raw.has(key(chain[i],p))));
+ const ids=new Set(['2002','2004','2006','2008','2012','2014','2016','2018','2020','2022','2024','2026','2028','2030','2032','2034','2038']);
+ const f=chain.map(p=>p.join(',')),r=[...f].reverse();
+ const counts=[{forward:0,reverse:0,direct:0},{forward:0,reverse:0,direct:0},{forward:0,reverse:0,direct:0}];
+ for(const train of model.trains){
+  const routes=[trainTrackRoute(model,train),trainDisplayRoute(model,train),passengerTrainRoute(model,train)];
+  for(const [api,route] of routes.entries()){
+   let found=false;
+   for(const p of route.paths)for(let i=0;i<p.length;i++){
+    const value=x=>[x.coord.lon,x.coord.lat].join(',');
+    const a=value(p[i]);if(a!==f[0]&&a!==f.at(-1))continue;
+    const expected=a===f[0]?f:r;
+    if(p[i+1]&&value(p[i+1])===expected.at(-1))counts[api].direct++;
+    if(expected.every((key,j)=>p[i+j]&&value(p[i+j])===key)){
+     found=true;counts[api][a===f[0]?'forward':'reverse']++;
+     if(ids.has(String(train.no)))assert.ok(p.slice(i+1,i+f.length).every(x=>!x.unconfirmedEdge),train.no);
+    }
+   }
+   if(ids.has(String(train.no)))assert.ok(found,train.no);
+  }
+ }
+ for(const c of counts)assert.deepEqual(c,{forward:62,reverse:44,direct:0});
+});
